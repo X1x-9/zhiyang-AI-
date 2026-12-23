@@ -1,3 +1,6 @@
+import { parseDining, type DiningSettings } from "./dining";
+import { planMenu } from "./meal-planner";
+
 export type SpaceGender = "female" | "male" | "unspecified";
 export type SpaceGoal = "lose" | "maintain" | "gain" | "steady";
 export type SpaceActivity = "low" | "light" | "moderate" | "high";
@@ -32,6 +35,7 @@ export type SpaceProfile = {
   equipment: SpaceEquipment[];
   diet: SpaceDiet | "";
   avoid: string;
+  dining?: DiningSettings;
   budget: string;
   source: "demo" | "local";
   savedAt?: string;
@@ -242,6 +246,9 @@ export function createEmptySpaceProfile(name = ""): SpaceProfile {  return {
 export function normalizeSpaceProfile(raw: unknown): SpaceProfile | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Partial<SpaceProfile> & { environment?: unknown };
+  const dining = parseDining(value.dining);
+  if (!dining || (value.avoid !== undefined && (typeof value.avoid !== "string" || value.avoid.length > 80)) ||
+    (value.budget !== undefined && (typeof value.budget !== "string" || value.budget.length > 7))) return null;
   return {
     name: text(value.name, "", 12),
     gender: pick(value.gender, ["female", "male", "unspecified"], "unspecified"),
@@ -257,7 +264,8 @@ export function normalizeSpaceProfile(raw: unknown): SpaceProfile | null {
     equipment: normalizeStoredEquipment(value.equipment, value.environment),
     diet: pickChoice(value.diet, ["balanced", "takeout", "protein", "vegetarian", "light"]),
     avoid: text(value.avoid, "", 80),
-    budget: text(value.budget, "", 6),
+    budget: text(value.budget, "", 7),
+    dining,
     source: value.source === "demo" ? "demo" : "local",
     ...(typeof value.savedAt === "string" ? { savedAt: value.savedAt } : {}),
   };
@@ -391,50 +399,8 @@ export type DietSlot = {
   swap: string;
 };
 
-const dietTemplates: Record<SpaceDiet, DietSlot[]> = {
-  balanced: [
-    { time: "08:00", label: "早餐", title: "燕麦酸奶碗", detail: "燕麦 40g、无糖酸奶一杯、水果一小份。", swap: "乳糖不耐就换无糖豆浆；燕麦可以换小米粥。" },
-    { time: "12:30", label: "午餐", title: "番茄鸡胸杂粮饭", detail: "半盘蔬菜、掌心大小的鸡胸、一拳杂粮饭。", swap: "外食选少油盖饭，酱汁分开放。" },
-    { time: "16:00", label: "加餐", title: "水果和原味酸奶", detail: "不饿可以省；酸奶选无糖。", swap: "可以换无糖豆浆或一小把南瓜籽。" },
-    { time: "19:00", label: "晚餐", title: "香煎鸡腿配时蔬", detail: "鸡腿去皮，配两份蔬菜和半碗主食。", swap: "鸡腿可以换鱼、虾或豆腐，按你能吃的来。" },
-  ],
-  takeout: [
-    { time: "08:00", label: "早餐", title: "全麦三明治和无糖豆浆", detail: "在路上买也方便；酱料少一点。", swap: "没有全麦就选普通面包，加一个鸡蛋。" },
-    { time: "12:30", label: "午餐", title: "少油盖饭，加一份青菜", detail: "米饭留三分之一，酱汁分开放。", swap: "优先选蒸、煮、炖的做法，避开油炸。" },
-    { time: "16:00", label: "加餐", title: "水果和原味酸奶", detail: "下午饿的时候先补这一份。", swap: "便利店可以选无糖酸奶或茶叶蛋。" },
-    { time: "19:00", label: "晚餐", title: "清汤面、卤蛋和烫青菜", detail: "汤底少盐，青菜单独加一份。", swap: "面可以换米粉或米饭；卤蛋换豆腐也行。" },
-  ],
-  protein: [
-    { time: "08:00", label: "早餐", title: "鸡蛋、希腊酸奶和全麦吐司", detail: "蛋白质先到位，再补一份水果。", swap: "乳糖不耐就换无糖豆浆；吐司可以换玉米。" },
-    { time: "12:30", label: "午餐", title: "鸡胸牛肉双拼杂粮饭", detail: "两份掌心大小的蛋白质，配半盘蔬菜。", swap: "吃不完就少饭多菜，不用硬撑。" },
-    { time: "16:00", label: "加餐", title: "牛奶或无糖豆浆", detail: "训练日可以加一份水果。", swap: "喝不惯就换成原味酸奶。" },
-    { time: "19:00", label: "晚餐", title: "鸡腿豆腐锅", detail: "鸡腿去皮，豆腐和菌菇一起煮。", swap: "鸡腿可以换鱼虾；豆腐可以换鸡蛋。" },
-  ],
-  vegetarian: [
-    { time: "08:00", label: "早餐", title: "豆浆燕麦和豆腐干", detail: "燕麦一小碗，豆腐干一两块。", swap: "蛋奶素可以加一个水煮蛋。" },
-    { time: "12:30", label: "午餐", title: "豆腐菌菇杂粮饭", detail: "半盘蔬菜，豆腐和菌菇各一份。", swap: "豆制品吃腻了就换鹰嘴豆或鸡蛋。" },
-    { time: "16:00", label: "加餐", title: "水果和南瓜籽", detail: "南瓜籽一小把就够。", swap: "可以换无糖酸奶或豆浆。" },
-    { time: "19:00", label: "晚餐", title: "鹰嘴豆蔬菜汤和全麦面包", detail: "汤里加两份蔬菜，面包一两片。", swap: "鹰嘴豆可以换扁豆或豆腐。" },
-  ],
-  light: [
-    { time: "08:00", label: "早餐", title: "小米粥、水煮蛋和凉拌菜", detail: "粥一小碗，凉拌菜少油少盐。", swap: "赶时间就换成无糖豆浆和全麦面包。" },
-    { time: "12:30", label: "午餐", title: "清蒸鱼、时蔬和半碗饭", detail: "鱼选清蒸，蔬菜可以多一份。", swap: "鱼可以换鸡腿或豆腐，按你能吃的来。" },
-    { time: "16:00", label: "加餐", title: "水果一小份", detail: "不饿就省掉，等正餐。", swap: "可以换无糖酸奶。" },
-    { time: "19:00", label: "晚餐", title: "豆腐蔬菜汤和少量主食", detail: "晚餐清淡一点，主食按饥饿感留。", swap: "豆腐可以换鸡蛋或鸡胸。" },
-  ],
-};
-
-export function buildDietPlan(profile: SpaceProfile) {
-  const avoid = profile.avoid.trim();
-  const budget = numeric(profile.budget);
-  const meals = (profile.diet ? dietTemplates[profile.diet] : []).map((meal) => ({ ...meal }));
-  const avoidNote = avoid
-    ? `已记录忌口：${avoid}；通用结构，配料按忌口替换。`
-    : "未填写忌口；如有过敏请先补充。";
-  const budgetNote = budget !== null
-    ? `预算约 ¥${budget}/天，优先花在蛋白质和蔬菜上。`
-    : "未填写预算；外食先选蛋白质和蔬菜。";
-  return { meals, avoidNote, budgetNote };
+export function buildDietPlan(profile: SpaceProfile, market?: import("./regional-prices").PriceBook | null) {
+  return planMenu(profile, buildSpaceTargets(profile).targets, { market });
 }
 
 type SessionTone = "strength" | "cardio" | "mobility";
@@ -610,13 +576,14 @@ export function buildMovementPlan(
 
 export type MovementPlan = ReturnType<typeof buildMovementPlan>;
 
-export function buildSpacePlans(profile: SpaceProfile) {  const targetResult = buildSpaceTargets(profile);
+export function buildSpacePlans(profile: SpaceProfile, market?: import("./regional-prices").PriceBook | null) {
+  const targetResult = buildSpaceTargets(profile);
   return {
     completeness: spaceCompleteness(profile),
     targets: targetResult.targets,
     targetsReason: targetResult.reason,
     goalLine: buildGoalLine(profile),
-    diet: buildDietPlan(profile),
+    diet: buildDietPlan(profile, market),
     movement: buildMovementPlan(profile),
   };
 }
@@ -662,7 +629,7 @@ export function validateSpaceProfile(profile: SpaceProfile): SpaceFieldErrors {
     errors.city = "填写 2–20 个字的城市名，例如「杭州」。";
   }
   const budget = numeric(profile.budget);
-  if (profile.budget.trim() && (budget === null || budget < 0 || budget > 1000)) {
+  if (profile.budget.trim() && (!/^\d{1,4}(?:\.\d{1,2})?$/.test(profile.budget.trim()) || budget === null || budget < 0 || budget > 1000)) {
     errors.budget = "填写 0–1000 元之间的数字。";
   }
   if (profile.avoid.trim().length > 80) errors.avoid = "忌口说明最多 80 字。";

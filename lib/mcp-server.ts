@@ -4,10 +4,12 @@ import { assessHealthSafety } from "./ai-safety";
 import { FOOD_DATA_SOURCE, FOOD_DATA_VERSION, matchFood, scaleNutrition } from "./food-data";
 import { searchKnowledge } from "./rag";
 import { getWeatherForecast } from "./weather";
+import { findAffordableAlternatives, getFoodPriceTrend, getRegionalFoodPrices, optimizeMealBudget } from "./price-tools";
 
 const searchPassageSchema = z.object({
   index: z.number(),
   title: z.string(),
+  section: z.string().nullable(),
   source: z.string(),
   content: z.string(),
   similarity: z.number(),
@@ -113,6 +115,7 @@ export function createHealthMcpServer() {
       const passages = result.passages.map((passage) => ({
         index: passage.index,
         title: passage.title,
+        section: passage.section,
         source: passage.source,
         content: passage.content,
         similarity: Number(passage.similarity.toFixed(4)),
@@ -292,6 +295,108 @@ export function createHealthMcpServer() {
       return { content: [{ type: "text", text }], structuredContent: result };
     },
   );
+
+  server.registerTool(
+    "getRegionalFoodPrices",
+    {
+      title: "查询地区食材价格",
+      description: "查询用户所在城市或省份最新一期公开的食材零售参考价（来自政府价格监测公告，已做单位换算）。可按食材名筛选；没有覆盖或未接入时如实返回，不得编造。价格是公示参考价，不是实时售价。",
+      inputSchema: z.object({
+        city: z.string().trim().min(2).max(30).describe("中国城市或省份名，如「重庆」「成都」"),
+        items: z.array(z.string().trim().min(1).max(30)).max(30).optional().describe("可选食材名列表，如 [\"猪肉\",\"鸡蛋\"]；不传返回全部已覆盖食材"),
+      }),
+    },
+    async ({ city, items }) => {
+      const result = await getRegionalFoodPrices(city, items);
+      const text = result.status === "OK"
+        ? [
+            `${result.area} · ${result.date} · ${result.source}`,
+            ...result.items.slice(0, 40).map(i => `${i.name} ${i.price} 元（每 ${i.unit}）${i.referencePrice !== null ? `，内置参考价 ${i.referencePrice}` : ""}`),
+            ...(result.items.length > 40 ? [`另有 ${result.items.length - 40} 项未列出`] : []),
+            ...(result.missing.length ? ["未返回：" + result.missing.map(m => `${m.query}（${m.reason}）`).join("、")] : []),
+            result.note,
+          ].join("\n")
+        : [result.note, ...result.missing.map(m => `${m.query}：${m.reason}`)].join("\n");
+      return { content: [{ type: "text", text }], structuredContent: result };
+    },
+  );
+
+  server.registerTool(
+    "getFoodPriceTrend",
+    {
+      title: "查询食材价格走势",
+      description: "查询某食材在用户所在地区的历史公开价格变化（来自已采集的价格公告，按日期排列）。至少需要两期记录才给出变化；记录不足或无数据时如实说明，不得推测趋势。",
+      inputSchema: z.object({
+        city: z.string().trim().min(2).max(30).describe("中国城市或省份名，如「重庆」「成都」"),
+        item: z.string().trim().min(1).max(30).describe("食材名，如「猪肉」「鸡蛋」"),
+        days: z.number().int().min(7).max(90).optional().describe("回看天数，默认 30"),
+      }),
+    },
+    async ({ city, item, days }) => {
+      const result = await getFoodPriceTrend(city, item, days ?? 30);
+      const text = result.status === "OK" && result.change
+        ? [
+            `${result.city} · ${result.item?.name} · 近 ${result.days} 天 ${result.points.length} 期`,
+            ...result.points.slice(-12).map(p => `${p.date}：${p.price} 元（每 ${p.unit}）`),
+            `变化：${result.change.from} → ${result.change.to}（${result.change.delta > 0 ? "+" : ""}${result.change.delta} 元，${result.change.pct > 0 ? "+" : ""}${result.change.pct}%）`,
+            result.note,
+          ].join("\n")
+        : result.note;
+      return { content: [{ type: "text", text }], structuredContent: result };
+    },
+  );
+
+  server.registerTool(
+    "findAffordableAlternatives",
+    {
+      title: "寻找更经济的替代食材",
+      description: "在同类食材中按「每 100 克蛋白质的估算成本」寻找更便宜的替代（优先用地区公示价，未覆盖的用内置参考价），返回价格、蛋白质含量与节省比例。属于估算参考，实际价格与份量以购买为准。",
+      inputSchema: z.object({
+        city: z.string().trim().min(2).max(30).describe("中国城市或省份名，如「重庆」"),
+        item: z.string().trim().min(1).max(30).describe("要替换的食材名，如「猪肉」「牛肉」"),
+        limit: z.number().int().min(1).max(8).optional().describe("返回条数上限，默认 4"),
+      }),
+    },
+    async ({ city, item, limit }) => {
+      const result = await findAffordableAlternatives(city, item, limit ?? 4);
+      const text = result.status === "OK" && result.item
+        ? [
+            `${result.item.name}：${result.item.price ?? "?"} 元（每 500 克）· 每 100g 蛋白质约 ${result.item.costPer100gProtein ?? "?"} 元 · 蛋白质 ${result.item.proteinPer100g}g/100g`,
+            ...result.alternatives.map(a => `${a.name} ${a.price} 元（每 ${a.unit}，${a.priceSource === "regional" ? "地区公示价" : "内置参考价"}）· 每 100g 蛋白质 ${a.costPer100gProtein} 元 · 约省 ${a.savingPct}% · 蛋白质 ${a.proteinPer100g}g/100g`),
+            result.note,
+          ].join("\n")
+        : result.note;
+      return { content: [{ type: "text", text }], structuredContent: result };
+    },
+  );
+
+  server.registerTool(
+    "optimizeMealBudget",
+    {
+      title: "比较餐食组合预算",
+      description: "比较若干餐食组合或方案的每日费用与营养数字：标记是否在预算内、最便宜、蛋白性价比最高与每 100 kcal 成本。只做算术比较，缺价(null)不参与排序，不修改任何计划。",
+      inputSchema: z.object({
+        options: z.array(z.object({
+          name: z.string().trim().min(1).max(60).describe("方案名"),
+          cost: z.number().min(0).max(100000).nullable().describe("每日估算费用（元），未知填 null"),
+          kcal: z.number().min(0).max(20000).nullable().optional(),
+          proteinG: z.number().min(0).max(2000).nullable().optional(),
+        })).min(1).max(20),
+        budget: z.number().min(0).max(100000).nullable().optional().describe("每日预算上限（元）"),
+      }),
+    },
+    async ({ options, budget }) => {
+      const result = optimizeMealBudget({ options, budget: budget ?? null });
+      const text = [
+        `预算：${result.budget === null ? "未设置" : `${result.budget} 元`}`,
+        ...result.options.map(o => `${o.name}：${o.cost === null ? "缺价" : `${o.cost} 元`}${o.withinBudget === true ? " · 预算内" : o.withinBudget === false ? " · 超预算" : ""}${o.proteinPerYuan !== null ? ` · 每元 ${o.proteinPerYuan}g 蛋白质` : ""}${o.costPer100Kcal !== null ? ` · 每 100kcal ${o.costPer100Kcal} 元` : ""}`),
+        `最便宜：${result.cheapest ?? "—"}；蛋白性价比最高：${result.bestProteinPerYuan ?? "—"}`,
+        result.note,
+      ].join("\n");
+      return { content: [{ type: "text", text }], structuredContent: result };
+    },
+  );
+
 
   return server;
 }

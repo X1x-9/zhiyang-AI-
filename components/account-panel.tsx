@@ -111,6 +111,20 @@ export function AccountPanel({ data, loading, onChanged, compact = false }: Acco
     }
   }
 
+  async function exitDemo() {
+    if (pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/demo-session", { method: "DELETE" });
+      if (!response.ok) throw new Error("退出演示失败，请稍后重试。");
+      window.location.replace("/");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "退出演示失败，请稍后重试。");
+      setPending(false);
+    }
+  }
+
   return (
     <>
       <button
@@ -183,6 +197,11 @@ export function AccountPanel({ data, loading, onChanged, compact = false }: Acco
                   {pending ? "请稍候…" : mode === "register" ? "注册并登录" : "登录"}
                 </button>
                 <p className="account-fineprint">密码仅保存加密哈希。</p>
+                {demo && (
+                  <button type="button" className="account-exit-demo" disabled={pending} onClick={() => void exitDemo()}>
+                    <LogOut size={13} aria-hidden="true" />退出演示沙盒
+                  </button>
+                )}
               </form>
             )}
           </div>

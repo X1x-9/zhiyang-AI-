@@ -5,7 +5,16 @@ import { isDemoMode } from "./demo-data";
 import { getPrisma } from "./prisma";
 
 export const DEMO_SESSION_COOKIE = "zy_demo_session";
+export const DEMO_ENTRY_COOKIE = "zy_demo_entry";
 const DEMO_SESSION_MAX_AGE = 60 * 60 * 24 * 30;
+
+const demoCookieOptions = {
+  httpOnly: true,
+  sameSite: "lax" as const,
+  secure: process.env.NODE_ENV === "production",
+  path: "/",
+  maxAge: DEMO_SESSION_MAX_AGE,
+};
 
 export type Identity =
   | { kind: "user"; userId: string; profileId: string; displayName: string; email: string }
@@ -22,15 +31,21 @@ async function demoIdentity(): Promise<Identity> {
   let sessionId = store.get(DEMO_SESSION_COOKIE)?.value ?? "";
   if (!/^[a-f0-9-]{36}$/i.test(sessionId)) {
     sessionId = randomUUID();
-    store.set(DEMO_SESSION_COOKIE, sessionId, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: DEMO_SESSION_MAX_AGE,
-    });
+    store.set(DEMO_SESSION_COOKIE, sessionId, demoCookieOptions);
   }
   return { kind: "demo", sessionId, displayName: "林同学" };
+}
+
+export async function startDemoSession(): Promise<Identity> {
+  const store = await cookies();
+  store.set(DEMO_ENTRY_COOKIE, "1", demoCookieOptions);
+  return demoIdentity();
+}
+
+export async function endDemoSession(): Promise<void> {
+  const store = await cookies();
+  store.delete(DEMO_SESSION_COOKIE);
+  store.delete(DEMO_ENTRY_COOKIE);
 }
 
 export async function resolveIdentity(): Promise<Identity | null> {
@@ -69,6 +84,9 @@ export async function resolveIdentity(): Promise<Identity | null> {
     }
   }
 
-  if (!isDemoMode()) return null;
+  if (!isDemoMode()) {
+    const store = await cookies();
+    if (store.get(DEMO_ENTRY_COOKIE)?.value !== "1") return null;
+  }
   return demoIdentity();
 }

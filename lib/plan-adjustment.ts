@@ -68,33 +68,21 @@ const todayFloor: Record<string, number> = { 早餐: 280, 午餐: 350, 加餐: 1
 const tomorrowRatio: Record<string, number> = { 早餐: 1, 午餐: 0.9, 加餐: 1, 晚餐: 0.9 };
 const tomorrowFloor: Record<string, number> = { 早餐: 280, 午餐: 350, 加餐: 100, 晚餐: 350 };
 
+// Reuse the checked ingredients. Never introduce stock snack or protein examples.
 const todayNotes: Record<string, string> = {
-  早餐: "动态调整：主食减到三分之二，蛋白质（鸡蛋/牛奶/豆浆）保留。",
-  午餐: "动态调整：主食减三分之一，蔬菜多一份，蛋白质保留掌心大小。",
-  加餐: "动态调整：不饿就省掉；饿了选无糖酸奶或水果一小份，先避开甜饮和坚果过量。",
-  晚餐: "动态调整：主食减半，蔬菜多一份，蛋白质保留；吃到八分饱。",
+  早餐: "先按原来的搭配进餐，按饥饿感决定份量。",
+  午餐: "沿用已选食材，先盛一小份，不够再添。",
+  加餐: "按饥饿感决定份量，沿用原有食材。",
+  晚餐: "保留原搭配，按饥饿感调整份量。",
 };
-
-const todayChanges: Record<string, string> = {
-  早餐: "主食减到 2/3",
-  午餐: "主食减 1/3",
-  加餐: "饿了再吃",
-  晚餐: "主食减半",
-};
-
+const todayChanges: Record<string, string> = { 早餐: "按饥饿感调整", 午餐: "少量分次盛", 加餐: "按需加餐", 晚餐: "保留搭配" };
 const tomorrowNotes: Record<string, string> = {
-  早餐: "明天：照常吃，不用因为今天而跳过早餐。",
-  午餐: "明天：正常份量，主食一拳，蔬菜半盘，蛋白质掌心大小；少油。",
-  加餐: "明天：不饿可以省；饿了照常选水果或无糖酸奶。",
-  晚餐: "明天：主食减三分之一，蔬菜多一份，蛋白质保留。",
+  早餐: "照常进餐，不因昨天的记录跳过早餐。",
+  午餐: "沿用已选食材，按实际份量记录。",
+  加餐: "沿用原搭配，按需安排。",
+  晚餐: "按计划进餐，留意饱腹感。",
 };
-
-const tomorrowChanges: Record<string, string> = {
-  早餐: "照常吃",
-  午餐: "主食一拳",
-  加餐: "不饿可省",
-  晚餐: "主食减 1/3",
-};
+const tomorrowChanges: Record<string, string> = { 早餐: "照常吃", 午餐: "按份记录", 加餐: "按需安排", 晚餐: "按计划进餐" };
 
 export function parseKcalHint(hint: string | null): { low: number; high: number } | null {
   if (!hint) return null;
@@ -177,6 +165,7 @@ export function evaluatePlanAdjustment(
   meals: ConfirmedMealInput[],
   now = new Date(),
 ): AdjustmentEvaluation {
+  if (plan.diet.notice) return { status: "NONE", reason: plan.diet.notice };
   if (!plan.targets) {
     return { status: "NONE", reason: "计划没有热量参考区间，暂不判断偏差。" };
   }
@@ -235,12 +224,18 @@ export function evaluatePlanAdjustment(
   const key = chinaDateKey(now);
   const nextKey = chinaDateKey(new Date(now.getTime() + 86_400_000));
 
+  const reference = dayOvershoot ? plan.targets.calorieHigh : overshoots[0].high;
+  const delta = dayOvershoot ? dayDelta : overshoots[0].delta;
+  // Keep the original lower bounds. Adjust gradually instead of a step at the threshold.
+  const threshold = dayOvershoot ? dayThreshold : Math.max(mealOvershootFloor, Math.round(reference * 0.3));
+  const intensity = Math.min(1, Math.max(0, (delta - threshold) / Math.max(reference, 1)));
+  const ratioFor = (minimum: number) => 1 - (1 - minimum) * (0.25 + 0.75 * intensity);
   const confirmedLabels = new Set(meals.map((meal) => labelByMealType[meal.mealType]).filter(Boolean));
   const remainingToday = plan.diet.meals
     .filter((meal) => !confirmedLabels.has(meal.label) && isUpcoming(meal.time, now))
     .map((meal) => adjustedMeal(
       meal,
-      todayRatio[meal.label] ?? 0.85,
+      ratioFor(todayRatio[meal.label] ?? 0.85),
       todayFloor[meal.label] ?? 300,
       todayNotes[meal.label] ?? "动态调整：份量略收，蛋白质和蔬菜保留。",
       todayChanges[meal.label] ?? "份量略收",
@@ -248,7 +243,7 @@ export function evaluatePlanAdjustment(
 
   const nextDayMeals = plan.diet.meals.map((meal) => adjustedMeal(
     meal,
-    tomorrowRatio[meal.label] ?? 0.9,
+    ratioFor(tomorrowRatio[meal.label] ?? 0.9),
     tomorrowFloor[meal.label] ?? 300,
     tomorrowNotes[meal.label] ?? "明天：正常份量，蛋白质和蔬菜优先。",
     tomorrowChanges[meal.label] ?? "正常份量",
@@ -262,6 +257,7 @@ export function evaluatePlanAdjustment(
   const incomplete = meals.filter((meal) => !meal.macroComplete).length;
   if (incomplete > 0) evidence.push(`有 ${incomplete} 餐营养字段不完整，这里只比较热量。`);
   if (unknownCount > 0) evidence.push(`另有 ${unknownCount} 餐没有热量数据，未计入比较。`);
+  evidence.push("沿用已筛选的餐食，不额外添加食材。原份量供参考，区间随记录偏差小幅变化。");
   evidence.push("热量来自记录估算，不是精确测量；调整以份量和结构为主。");
 
   const base = dayOvershoot

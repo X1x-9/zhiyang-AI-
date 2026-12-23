@@ -1,4 +1,6 @@
 import { generateText, stepCountIs, tool } from "ai";
+import { conflictInText } from "./menu-checks";
+import { assessHealthSafety, EMERGENCY_REPLY, guardAssistantOutput } from "./ai-safety";
 import { getModel, healthTools } from "./ai-tools";
 import type { PlanDocument, PlanRevisionDirective } from "./plan-engine";
 import {
@@ -75,6 +77,8 @@ function planContext({ profile, plan, kind }: PlanChatInput) {
     },
     diet: {
       avoidNote: plan.diet.avoidNote,
+      constraints: plan.diet.decision?.constraints,
+      menuChoices: plan.diet.decision?.swaps?.map(m => [m.label, m.title]),
       budgetNote: plan.diet.budgetNote,
       meals: plan.diet.meals.map((meal, index) => ({
         index,
@@ -225,7 +229,9 @@ async function askChatModel(input: PlanChatInput, lastUser: string): Promise<Pla
 
   return {
     status: "OK",
-    reply: finalReply(result.text, accepted),
+    reply: conflictInText(input.plan, result.text)
+      ? "这条建议可能涉及已排除的食材，请按核对后的计划选餐。"
+      : guardAssistantOutput(finalReply(result.text, accepted)).text,
     directive: accepted,
     request: accepted ? lastUser.slice(0, MAX_REQUEST) : null,
   };
@@ -237,7 +243,10 @@ export async function runPlanChat(input: PlanChatInput): Promise<PlanChatOutcome
   if (!lastUser) return { status: "FAILED", reply: "先写一句想问的或想改的，再试一次。" };
 
   const normalized = { ...input, messages };
-  if (!process.env.OPENAI_API_KEY) return fallbackChat(normalized, lastUser);
+  const safety = assessHealthSafety(lastUser);
+  if (safety.level === "emergency") return { status: "OK", reply: EMERGENCY_REPLY, directive: null, request: null };
+  if (safety.level === "caution") return { status: "OK", reply: "这条需求涉及健康风险，暂不调整计划。请先咨询专业人士。", directive: null, request: null };
+  if (!process.env.OPENAI_API_KEY || /过敏|不耐受|不吃|忌口|避开|不能吃/.test(lastUser)) return fallbackChat(normalized, lastUser);
 
   try {
     return await askChatModel(normalized, lastUser);

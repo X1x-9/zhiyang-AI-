@@ -1,6 +1,5 @@
 import {
   activityText,
-  buildDietPlan,
   buildGoalLine,
   buildMovementPlan,
   buildSpaceTargets,
@@ -17,14 +16,16 @@ import {
   type SpaceProfile,
   type SpaceTargets,
 } from "./space";
+import { budgetText, planMenu, type DietDecision, type PlannedSlot } from "./meal-planner";
+import { activeMemories, diningDefaults } from "./dining";
 import type { PlanMealSummary } from "./plan-context";
 import type { WeatherForecast } from "./weather";
 
-export const PLAN_SCHEMA_VERSION = 3;
-export const PLAN_ENGINE_VERSION = "2026-11.4";
+export const PLAN_SCHEMA_VERSION = 4;
+export const PLAN_ENGINE_VERSION = "2026-12.1";
 export const PLAN_ENGINE_NAME = "智养规则引擎";
 
-export type PlanMeal = DietSlot & { kcalHint: string | null };
+export type PlanMeal = DietSlot & Partial<PlannedSlot> & { kcalHint: string | null };
 
 export type PlanSafety = {
   flags: string[];
@@ -67,6 +68,7 @@ export type PlanAgentReference = {
   title: string;
   source: string;
   similarity: number;
+  excerpt?: string;
 };
 
 export type PlanAgentToolLog = {
@@ -121,6 +123,7 @@ export type PlanVersionSummary = {
 };
 
 export type PlanAgentDraft = {
+  menuChoice?: string;
   status: PlanAgentStatus;
   model: string | null;
   fallbackReason: string | null;
@@ -158,6 +161,7 @@ export type PlanRevisionMealEdit = {
 };
 
 export type PlanRevisionDirective = {
+  menuOption?: string;
   summary: string;
   notes: string[];
   diet: {
@@ -204,6 +208,8 @@ export type PlanDocument = {
   goalLine: string | null;
   diet: {
     meals: PlanMeal[];
+    decision?: DietDecision;
+    notice?: string;
     avoidNote: string;
     budgetNote: string;
   };
@@ -222,6 +228,7 @@ export type PlanBuildOptions = {
   revisionDirective?: PlanRevisionDirective | null;
   revisionRequest?: string | null;
   weather?: WeatherForecast | null;
+  market?: import("./regional-prices").PriceBook | null;
 };
 
 function num(value: string) {
@@ -249,7 +256,9 @@ const fingerprintFields = [
 ] as const;
 
 export function planFingerprint(profile: SpaceProfile) {
-  const basis = fingerprintFields.map((key) => String(profile[key] ?? "").trim()).join("|");
+  const d = profile.dining ?? diningDefaults();
+  const basis = fingerprintFields.map((key) => String(profile[key] ?? "").trim()).join("|") +
+    JSON.stringify([d.scene, d.allergies, d.memories.map(x => [x.food, x.kind, x.scope, x.until ?? ""]), Object.entries(d.prices).sort()]);
   let hash = 2166136261;
   for (let index = 0; index < basis.length; index += 1) {
     hash ^= basis.charCodeAt(index);
@@ -289,7 +298,8 @@ function buildSafety(profile: SpaceProfile, targets: SpaceTargets | null, target
   const extraAvoid = revisionState?.diet?.extraAvoid?.trim();
   if (extraAvoid) flags.push(`已按你的意见补充：${extraAvoid}；加工食品仍需自行核对配料。`);
   if (profile.diet === "vegetarian") flags.push("素食需要留意蛋白质、铁和维生素 B12。");
-  if (budget !== null) flags.push(`预算约 ¥${budget}/天，仅作采购参考。`);
+  if (budget !== null) flags.push(`按每天 ¥${budget} 的上限筛选，价格为参考，结算前请核对。`);
+  if (profile.dining?.allergies) flags.push("已按标注食材筛选，仍需确认调味料、包装标签与交叉接触风险。");
   if (weight !== null && targetWeight !== null && weight > 0) {
     const change = Math.abs(targetWeight - weight) / weight;
     if (change > 0.1) flags.push("目标体重与当前体重差距超过 10%，建议拆成阶段目标，并和专业人士确认节奏。");
@@ -304,7 +314,7 @@ function buildSafety(profile: SpaceProfile, targets: SpaceTargets | null, target
 
   return {
     flags,
-    disclaimer: "固定规则生成，AI 仅在约束内选择建议重点；不构成医疗诊断、营养处方或效果承诺。",
+    disclaimer: "AI 只能在通过校验的方案中选择。计划仅作日常参考。",
   };
 }
 
@@ -318,6 +328,9 @@ function usedProfileFields(profile: SpaceProfile) {
   if (profile.city.trim()) usedFields.push("所在城市");
   if (profile.avoid.trim()) usedFields.push("忌口");
   if (profile.budget.trim()) usedFields.push("预算");
+  if (profile.dining?.allergies) usedFields.push("过敏原");
+  if (profile.dining && profile.dining.scene !== "auto") usedFields.push("用餐场景");
+  if (activeMemories(profile.dining).length) usedFields.push("食物偏好");
   return usedFields;
 }
 
@@ -373,32 +386,28 @@ function mergeRevisionState(
   return { diet: dietActive ? diet : null, movement: movementActive ? movement : null };
 }
 
-function buildPlanDiet(profile: SpaceProfile, state: PlanRevisionState | null | undefined) {
-  const dietState = state?.diet ?? null;
-  const requestedStyle = dietState?.style ?? null;
-  const style = requestedStyle && !(profile.diet === "vegetarian" && requestedStyle !== "vegetarian")
-    ? requestedStyle
-    : profile.diet;
-  const diet = buildDietPlan(style !== profile.diet ? { ...profile, diet: style } : profile);
-  const editsByLabel = new Map<string, PlanRevisionMealEdit>();
-  const editsByIndex = new Map<number, PlanRevisionMealEdit>();
-  for (const edit of dietState?.mealEdits ?? []) {
-    if (edit.label) editsByLabel.set(edit.label, edit);
-    else editsByIndex.set(edit.index, edit);
+function buildPlanDiet(
+  profile: SpaceProfile, state: PlanRevisionState | undefined, targets: SpaceTargets | null,
+  options: PlanBuildOptions, now: Date,
+) {
+  const selected = options.revisionDirective?.menuOption;
+  const previous = options.previousPlan?.diet;
+  const decision = previous?.decision;
+  if (selected && decision && previous) {
+    const option = decision.options.find(o => o.id === selected);
+    if (option) {
+      return { meals: option.meals, decision: { ...decision, selected, selectedBy: "user" as const },
+        budgetNote: budgetText(option, decision.budget), avoidNote: previous.avoidNote };
+    }
   }
-  let meals = diet.meals.map((meal, index) => {
-    const edit = editsByLabel.get(meal.label) ?? editsByIndex.get(index);
-    return edit ? { ...meal, title: edit.title, detail: edit.detail, swap: edit.swap } : meal;
+  const diet = state?.diet;
+  const style = profile.diet === "vegetarian" ? profile.diet : diet?.style || profile.diet;
+  return planMenu({ ...profile, diet: style }, targets, {
+    market: options.market,
+    now, extraAvoid: diet?.extraAvoid ?? "", removeSnack: diet?.removeSnack, edits: diet?.mealEdits,
+    summary: options.mealSummary, choice: options.agent?.menuChoice, selectedBy: "agent",
+    previous: options.revisionDirective ? [] : options.previousPlan?.diet.meals.flatMap(m => m.recipeId ? [m.recipeId] : []),
   });
-  if (dietState?.removeSnack) meals = meals.filter((meal) => meal.label !== "加餐");
-  const extraAvoid = dietState?.extraAvoid?.trim();
-  return {
-    meals,
-    avoidNote: extraAvoid
-      ? `${diet.avoidNote} 本次按你的意见补充：${extraAvoid}；配料仍需本人确认。`
-      : diet.avoidNote,
-    budgetNote: diet.budgetNote,
-  };
 }
 
 function buildPlanMovement(profile: SpaceProfile, state: PlanRevisionState | null | undefined, weather: WeatherForecast | null | undefined, now: Date) {
@@ -467,12 +476,12 @@ function buildDataBasis(profile: SpaceProfile, targets: SpaceTargets | null, mea
     }
   }
   notes.push("热量与蛋白质为区间参考。");
-  notes.push("餐次结构与替换来自固定模板，并按饮食偏好与可用器械选择。");
+  notes.push("餐食按用餐场景、已知食材、预算与偏好组合。训练按器械与时间排程。");
   if (revision) {
     notes.push("本版按你的调整意见重排了餐次或训练安排；热量、蛋白质与安全边界仍由规则计算。");
   }
   if (agent?.status === "OK") {
-    notes.push("AI 仅选择建议重点，数值与安全边界由规则完成。");
+    notes.push("AI 可比较候选方案与补充建议，费用与筛选由规则核对。");
   } else if (agent?.status === "DIRECT") {
     notes.push("本版按对话确认的调整直接更新，未重新运行计划 Agent。");
   } else if (agent) {
@@ -598,8 +607,8 @@ function buildRevision(
   if (previousMeals !== nextMeals) {
     changes.push({ area: "餐次结构", before: previousMeals, after: nextMeals });
   }
-  const previousAvoid = previousPlan.diet.avoidNote;
-  const nextAvoid = plan.diet.avoidNote;
+  const previousAvoid = previousPlan.diet.decision?.constraints.join(" · ") ?? previousPlan.diet.avoidNote;
+  const nextAvoid = plan.diet.decision?.constraints.join(" · ") ?? plan.diet.avoidNote;
   if (previousAvoid !== nextAvoid) {
     changes.push({ area: "忌口与替换说明", before: previousAvoid, after: nextAvoid });
   }
@@ -628,9 +637,16 @@ export function buildPlan(profile: SpaceProfile, version = 1, now = new Date(), 
   const revisionDirective = options.revisionDirective ?? null;
   const revisionRequest = options.revisionRequest?.trim() || null;
   const previousPlan = options.previousPlan ?? null;
-  const revisionState = mergeRevisionState(previousPlan?.revisionState, revisionDirective);
-  const diet = buildPlanDiet(profile, revisionState);
-  const movement = buildPlanMovement(profile, revisionState, options.weather, now);
+  const inherited = previousPlan?.revisionState;
+  // A fresh profile may invalidate an old meal-specific edit. Keep explicit exclusions.
+  const refreshDiet = !revisionDirective && previousPlan?.fingerprint !== planFingerprint(profile) && inherited?.diet;
+  const revisionState = mergeRevisionState(refreshDiet ? {
+    ...inherited, movement: inherited?.movement ?? null,
+    diet: { ...refreshDiet, style: null, mealEdits: [] },
+  } : inherited, revisionDirective);
+  const diet = buildPlanDiet(profile, revisionState, targetResult.targets, options, now);
+  const movement = revisionDirective?.menuOption && previousPlan ? previousPlan.movement :
+    buildPlanMovement(profile, revisionState, options.weather, now);
   const completeness = spaceCompleteness(profile);
   const targets = targetResult.targets;
   const mealSummary = options.mealSummary;
@@ -668,6 +684,8 @@ export function buildPlan(profile: SpaceProfile, version = 1, now = new Date(), 
       meals: buildMealHints(diet.meals, targets),
       avoidNote: diet.avoidNote,
       budgetNote: diet.budgetNote,
+      decision: diet.decision,
+      ...(diet.decision.notice ? { notice: diet.decision.notice } : {}),
     },
     movement,
     safety: buildSafety(profile, targets, targetResult.reason, mealSummary, revisionState),

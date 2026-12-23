@@ -4,10 +4,12 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, ChartNoAxesCombined, ChevronRight, Droplets, Dumbbell, LayoutDashboard, Leaf, Loader2, Maximize2, MessageCircle, Mic, Minimize2, Plus, Salad, Square, Trash2, UserRound, Utensils, Volume2, X } from "lucide-react";
+import { Camera, ChartNoAxesCombined, ChevronRight, Droplets, Dumbbell, GitBranch, LayoutDashboard, Leaf, Loader2, Maximize2, MessageCircle, Mic, Minimize2, Plus, Salad, Square, Trash2, UserRound, Utensils, Volume2, X } from "lucide-react";
 import { AccountPanel } from "@/components/account-panel";
 import { AuthCheckingScreen, AuthScreen } from "@/components/auth-screen";
+import { CitationText } from "@/components/citation-text";
 import { ProfilePrompt } from "@/components/profile-prompt";
+import { SourceDrawer, type SourceDrawerItem } from "@/components/source-drawer";
 import { TrainingStartButton } from "@/components/training-start-button";
 import { Button } from "@/components/ui/button";
 import Hero38 from "@/components/originkit/hero-38";
@@ -23,6 +25,7 @@ import { WeightRecordForm } from "@/components/weight-record-form";
 import { WeightReviewSection } from "@/components/weight-review";
 import { WeightTrendChart, WeightValue } from "@/components/weight-trend-chart";
 import { ReviewFluidTitle } from "@/components/review-fluid-title";
+import { drainAssistantStream, failureFromResponse, failureMessage, sourceLabel, type AssistantFailure, type AssistantMeta, type AssistantSource, type AssistantToolEvent } from "@/lib/assistant-meta";
 import { formatWeightChange, getDashboard, type DashboardData, type WeekSummary } from "@/lib/dashboard";
 import { isAuthError } from "@/lib/api-error";
 import { fetchProfile } from "@/lib/profile-client";
@@ -277,9 +280,11 @@ function WeekTrail({ week }: { week: WeekSummary }) {
 }
 
 function ReviewPanel({ data, loading }: { data?: DashboardData; loading: boolean }) {
+  const setPage = useHealthStore((state) => state.setPage);
   if (loading) return <GrowingLoader label="正在整理本周记录…" />;
   if (!data) return <div className="empty-note" role="alert">暂时无法载入复盘数据。</div>;
   const { week } = data;
+  const quietWeek = week.recordedDays === 0 && !week.workouts && !week.weightEntries;
   return <>
     <WeekTrail week={week} />
     <WeightReviewSection />
@@ -289,10 +294,23 @@ function ReviewPanel({ data, loading }: { data?: DashboardData; loading: boolean
         <div className="review-stat-grid">
           <div className="review-stat"><small>有记录的天数</small><strong>{week.recordedDays}<span>/ 7 天</span></strong></div>
           <div className="review-stat"><small>饮食记录</small><strong>{week.meals}<span>餐</span></strong></div>
-          <div className="review-stat"><small>训练次数</small><strong>{week.workouts === null ? "未接入" : `${week.workouts} 次`}</strong></div>
-          <div className="review-stat"><small>体重记录</small><strong>{week.weightEntries === null ? "未接入" : `${week.weightEntries} 次`}</strong></div>
+          <div className="review-stat"><small>训练次数</small><strong>{week.workouts === null ? "未接入" : <>{week.workouts}<span>次</span></>}</strong></div>
+          <div className="review-stat"><small>体重记录</small><strong>{week.weightEntries === null ? "未接入" : <>{week.weightEntries}<span>次</span></>}</strong></div>
         </div>
-        <p className="review-note">{week.note}</p>
+        {quietWeek ? (
+          <div className="review-guide">
+            <div className="review-guide-copy">
+              <strong>这周还没有留下记录。</strong>
+              <p>不用补，也不用追进度。今天的一餐、一次散步、一笔体重，都算开始。</p>
+            </div>
+            <div className="review-guide-actions">
+              <button type="button" onClick={() => setPage("food")}>去记一餐</button>
+              <button type="button" onClick={() => setPage("dashboard")}>记一笔体重</button>
+            </div>
+          </div>
+        ) : (
+          <p className="review-note">{week.note}</p>
+        )}
         {data.demo && <p className="chart-note">以上为演示数据，仅用于展示复盘结构。</p>}
       </section>
       <section className="assistant-card">
@@ -309,9 +327,19 @@ type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   failed?: boolean;
+  failure?: AssistantFailure;
   retry?: string;
   reaction?: ChatReactionId;
+  meta?: AssistantMeta;
 };
+
+class ChatFailure extends Error {
+  failure: AssistantFailure;
+  constructor(failure: AssistantFailure, message: string) {
+    super(message);
+    this.failure = failure;
+  }
+}
 
 type ChatThread = {
   id: string;
@@ -405,13 +433,24 @@ function loadChatThreads(storageKey: string | null): ChatThread[] {
         const reaction = typeof message.reaction === "string" && chatReactions.some((entry) => entry.id === message.reaction)
           ? message.reaction as ChatReactionId
           : undefined;
+        const meta = message.meta && typeof message.meta === "object"
+          && (message.meta as { version?: unknown }).version === 1
+          && Array.isArray((message.meta as { sources?: unknown }).sources)
+          ? message.meta as AssistantMeta
+          : undefined;
+        const failure = message.failure && typeof message.failure === "object"
+          && typeof (message.failure as { kind?: unknown }).kind === "string"
+          ? message.failure as AssistantFailure
+          : undefined;
         messages.push({
           id: message.id,
           role: message.role,
           content: message.content,
           ...(message.failed === true ? { failed: true } : {}),
+          ...(failure ? { failure } : {}),
           ...(typeof message.retry === "string" ? { retry: message.retry } : {}),
           ...(reaction ? { reaction } : {}),
+          ...(meta ? { meta } : {}),
         });
       }
       if (!messages.some((message) => message.id === "intro")) messages.unshift(chatIntroMessage());
@@ -576,12 +615,103 @@ function readableText(content: string) {
     .slice(0, 4000);
 }
 
+function MessageBody({ text, sources, onCite }: { text: string; sources: AssistantSource[]; onCite: (source: AssistantSource) => void }) {
+  const usable = React.useMemo(() => new Set(sources.map((source) => source.index)), [sources]);
+  if (!usable.size) return <>{text}</>;
+  return (
+    <CitationText
+      text={text}
+      usable={usable}
+      className="cite-ref"
+      onCite={(index) => {
+        const source = sources.find((item) => item.index === index);
+        if (source) onCite(source);
+      }}
+    />
+  );
+}
+
+function AssistantEvidence({ message, onOpen }: { message: ChatMessage; onOpen: (source: SourceDrawerItem) => void }) {
+  const meta = message.meta;
+  if (!meta) return null;
+  const sources = meta.sources;
+  const citedCount = sources.filter((source) => source.cited).length;
+  const trace = meta.trace;
+  const toolCount = trace.steps.reduce((total, step) => total + step.tools.length, 0);
+  const open = (source: AssistantSource) => onOpen({
+    index: source.index,
+    title: source.title,
+    section: source.section,
+    source: source.source,
+    url: source.url || undefined,
+    excerpt: source.excerpt || undefined,
+    similarity: source.similarity || undefined,
+    meta: source.cited ? "本条回答已引用" : "检索命中，未直接引用",
+  });
+  return (
+    <div className="assistant-evidence">
+      {sources.length > 0 && (
+        <details className="evidence-block" open>
+          <summary className="evidence-head">
+            <span>依据资料</span>
+            <small>{sources.length} 条命中 · {citedCount} 条引用</small>
+            <ChevronRight className="evidence-head-chevron" size={12} aria-hidden="true" />
+          </summary>
+          <div className="evidence-list">
+            {sources.map((source) => (
+              <button
+                type="button"
+                className={`evidence-card${source.cited ? " is-cited" : ""}`}
+                key={`${source.index}-${source.title}`}
+                onClick={() => open(source)}
+              >
+                <b aria-hidden="true">{source.index}</b>
+                <span className="evidence-card-copy">
+                  <strong>{source.title}</strong>
+                  <small>{source.section ? `${source.section} · ` : ""}{sourceLabel(source.source)}{source.similarity > 0 ? ` · 相关度 ${Math.round(source.similarity * 100)}%` : ""}</small>
+                </span>
+                <ChevronRight size={12} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
+      {trace.steps.length > 0 && (
+        <details className="chat-trace">
+          <summary>
+            <GitBranch size={11} aria-hidden="true" />
+            <span>执行轨迹</span>
+            <small>{trace.steps.length} 轮 · {toolCount} 次工具 · {(trace.durationMs / 1000).toFixed(1)}s</small>
+          </summary>
+          <div className="chat-trace-body">
+            <ol>
+              {trace.steps.map((step) => (
+                <li key={step.step}>
+                  <span className="chat-trace-step">第 {step.step + 1} 轮{step.latencyMs !== null ? ` · ${(step.latencyMs / 1000).toFixed(1)}s` : ""}</span>
+                  {step.tools.length > 0 ? step.tools.map((tool, position) => (
+                    <span className={`chat-trace-tool is-${tool.status}`} key={`${tool.name}-${position}`}>
+                      <b>{tool.label}</b>
+                      <small>{tool.summary}</small>
+                    </span>
+                  )) : <small className="chat-trace-note">模型直接作答</small>}
+                </li>
+              ))}
+            </ol>
+            <p className="chat-trace-foot">{trace.toolsSource === "mcp" ? "MCP" : "内置"}工具通道 · {trace.model}</p>
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function ChatPanel({ identityKey }: { identityKey: string }) {
   const storageKey = chatThreadsKey(identityKey);
   const [threads, setThreads] = React.useState<ChatThread[]>(() => loadChatThreads(storageKey));
   const [activeThreadId, setActiveThreadId] = React.useState(() => threads[0]?.id ?? "");
   const [question, setQuestion] = React.useState("");
   const [pending, setPending] = React.useState(false);
+  const [liveTools, setLiveTools] = React.useState<AssistantToolEvent[]>([]);
   const [reaction, setReaction] = React.useState<ChatReactionId | null>(null);
   const [historyOpen, setHistoryOpen] = React.useState(() => typeof window === "undefined" || !window.matchMedia("(max-width: 640px)").matches);
   const [expanded, setExpanded] = React.useState(false);
@@ -590,6 +720,7 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
   const [listening, setListening] = React.useState(false);
   const [voiceHint, setVoiceHint] = React.useState("");
   const [speakingId, setSpeakingId] = React.useState<string | null>(null);
+  const [drawerSource, setDrawerSource] = React.useState<SourceDrawerItem | null>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const recognitionRef = React.useRef<SpeechRecognitionLike | null>(null);
   const voiceBaseRef = React.useRef("");
@@ -908,6 +1039,7 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
     }));
     setQuestion("");
     setPending(true);
+    setLiveTools([]);
     try {
       const response = await fetch("/api/assistant", {
         method: "POST",
@@ -915,40 +1047,66 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
         body: JSON.stringify({ messages: history, ...(reactionId ? { reaction: reactionId } : {}) }),
       });
       if (!response.ok) {
-        const data = (await response.json().catch(() => null)) as { message?: string } | null;
-        const message = response.status === 401
-          ? "AI 对话当前未对该环境开放。需要部署方配置模型服务与访问控制后才能使用。"
-          : data?.message ?? "健康助手服务暂不可用，请稍后重试。";
-        throw new Error(message);
+        const data = (await response.json().catch(() => null)) as { error?: string; message?: string } | null;
+        const failure = failureFromResponse(response, typeof data?.error === "string" ? data.error : null);
+        throw new ChatFailure(failure, failureMessage(failure, typeof data?.message === "string" ? data.message : ""));
       }
       const reader = response.body?.getReader();
-      if (!reader) throw new Error("无法读取助手回复，请重试。");
+      if (!reader) {
+        const failure: AssistantFailure = { kind: "network", retryable: true };
+        throw new ChatFailure(failure, failureMessage(failure));
+      }
       const decoder = new TextDecoder();
-      let answer = "";
+      const applyPreview = (preview: string) => {
+        setThreads((current) => current.map((thread) => thread.id === threadId
+          ? { ...thread, messages: thread.messages.map((message) => message.id === assistantId ? { ...message, content: preview } : message) }
+          : thread));
+      };
+      let raw = "";
       while (true) {
         const { done, value: chunk } = await reader.read();
         if (done) break;
-        // eslint-disable-next-line react-hooks/immutability -- accumulate the streamed response locally
-        answer += decoder.decode(chunk, { stream: true });
-        setThreads((current) => current.map((thread) => thread.id === threadId
-          ? { ...thread, messages: thread.messages.map((message) => message.id === assistantId ? { ...message, content: answer } : message) }
-          : thread));
+        raw += decoder.decode(chunk, { stream: true });
+        const drained = drainAssistantStream(raw);
+        applyPreview(drained.text);
+        setLiveTools(drained.tools);
       }
-      if (!answer.trim()) throw new Error("这次没有收到回答，请再试一次。");
-      setThreads((current) => current.map((thread) => thread.id === threadId ? { ...thread, updatedAt: Date.now() } : thread));
+      raw += decoder.decode();
+      const parsed = drainAssistantStream(raw);
+      if (!parsed.text.trim()) {
+        const failure = parsed.failure ?? { kind: "unknown" as const, retryable: true };
+        throw new ChatFailure(failure, parsed.failure ? failureMessage(failure) : "这次没有收到回答，请再试一次。");
+      }
+      setThreads((current) => current.map((thread) => thread.id === threadId
+        ? {
+            ...thread,
+            updatedAt: Date.now(),
+            messages: thread.messages.map((message) => message.id === assistantId
+              ? { ...message, content: parsed.text, ...(parsed.meta ? { meta: parsed.meta } : {}) }
+              : message),
+          }
+        : thread));
     } catch (error) {
-      const message = error instanceof Error ? error.message : "请求失败，请稍后重试。";
+      const failure: AssistantFailure = error instanceof ChatFailure
+        ? error.failure
+        : error instanceof TypeError
+          ? { kind: "network", retryable: true }
+          : { kind: "unknown", retryable: true };
+      const message = error instanceof ChatFailure || error instanceof TypeError
+        ? failureMessage(failure)
+        : error instanceof Error ? error.message : "请求失败，请稍后重试。";
       setThreads((current) => current.map((thread) => thread.id === threadId
         ? {
             ...thread,
             updatedAt: Date.now(),
             messages: thread.messages.map((item) => item.id === assistantId
-              ? { ...item, content: message, failed: true, retry: text, reaction: reactionId }
+              ? { ...item, content: message, failed: true, failure, retry: text, reaction: reactionId }
               : item),
           }
         : thread));
     } finally {
       setPending(false);
+      setLiveTools([]);
     }
   }
 
@@ -1012,7 +1170,8 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
   const suggestions = ["晚餐怎么搭配更合适？", "今天适合做什么训练？", "怎么记录才算准确？"];
   const activeReaction = chatReactions.find((item) => item.id === reaction);
 
-  const layout = <div className={`coach-layout${expanded ? " is-expanded" : ""}`}>
+  const layout = <>
+    <div className={`coach-layout${expanded ? " is-expanded" : ""}`}>
     <section className="surface chat-panel">
       <span className="chat-flag" aria-hidden="true">AI 健康搭子</span>
       <div className="chat-shell">
@@ -1091,10 +1250,24 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
             )}
             {activeThread && messages.map((message) => {
               const parsed = message.role === "assistant" && !message.failed ? splitAnswer(message.content) : { body: message.content, urls: [] as string[] };
-              const citations = message.role === "assistant" && !message.failed ? citationsFor(message.content) : [];
+              const citations = message.role === "assistant" && !message.failed && !message.meta ? citationsFor(message.content) : [];
+              const evidence = message.role === "assistant" && !message.failed ? message.meta?.sources ?? [] : [];
               return (
                 <div className={`message ${message.role === "user" ? "user" : "bot"}${message.failed ? " failed" : ""}`} key={message.id}>
-                  {parsed.body || (pending ? <HamsterLoader size="mini" label="正在思考…" /> : null)}
+                  {parsed.body
+                    ? message.role === "assistant" ? <MessageBody text={parsed.body} sources={evidence} onCite={setDrawerSource} /> : parsed.body
+                    : (pending ? <HamsterLoader size="mini" label="正在思考…" /> : null)}
+                  {pending && message.id === streamingMessageId && liveTools.length > 0 && (
+                    <div className="chat-live-tools" role="status">
+                      {liveTools.map((tool) => (
+                        <span className={`chat-live-tool is-${tool.phase}${tool.status ? ` is-${tool.status}` : ""}`} key={tool.id}>
+                          <i aria-hidden="true" />
+                          <b>{tool.label}</b>
+                          <small>{tool.phase === "start" ? "进行中" : tool.summary ?? "已完成"}</small>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {citations.length > 0 && (
                     <div className="message-sources" aria-label="本条回答引用的来源">
                       {citations.map((source) => (
@@ -1104,6 +1277,9 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
                         </a>
                       ))}
                     </div>
+                  )}
+                  {message.role === "assistant" && !message.failed && message.meta && message.id !== streamingMessageId && (
+                    <AssistantEvidence message={message} onOpen={setDrawerSource} />
                   )}
                   {message.role === "assistant" && !message.failed && message.content.trim() && message.id !== streamingMessageId && (
                     <button
@@ -1117,7 +1293,7 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
                       <span>{speakingId === message.id ? "停止" : "朗读"}</span>
                     </button>
                   )}
-                  {message.failed && (message.retry || message.reaction) && (
+                  {message.failed && (message.retry || message.reaction) && message.failure?.retryable !== false && (
                     <button type="button" className="chat-retry" onClick={() => void send(message.retry ?? "", { appendUser: false, reaction: message.reaction })} disabled={pending}>重新发送</button>
                   )}
                 </div>
@@ -1179,7 +1355,9 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
       </section>
       <CoachLaptopIllustration />
     </aside>
-  </div>;
+  </div>
+    <SourceDrawer item={drawerSource} onClose={() => setDrawerSource(null)} />
+  </>;
 
   return expanded && typeof document !== "undefined" ? createPortal(layout, document.body) : layout;
 }
@@ -1434,7 +1612,7 @@ function CoreApp({ onHome }: { onHome: () => void }) {
   const activeNavIndex = Math.max(0, navigation.findIndex((item) => item.id === page));
   const hasStoredSpace = Boolean(storedSpaceProfile?.savedAt);
   const profileMissing = profileQuery.isSuccess && !profileQuery.data?.profile?.savedAt;
-  const showProfilePrompt = profileMissing && !profilePromptDismissed && page !== "profile";
+  const showProfilePrompt = profileMissing && !profilePromptDismissed && page !== "profile" && !profileQuery.data?.demo;
   const identityKey = profileQuery.data?.account?.email ?? (profileQuery.data?.demo ? "demo" : "pending");
   const spaceProfile = React.useMemo(() => {
     if (storedSpaceProfile) return storedSpaceProfile;
@@ -1631,7 +1809,9 @@ export default function HomePage() {
   return <>
     <main className="landing-shell" hidden={!landing}>
       <Hero38 onEnter={(target: Page) => enterCore(target)} />
-      <LandingSections onEnter={(target: Page) => enterCore(target, landingAnchors[target])} />
+      <LandingSections
+        onEnter={(target: Page) => enterCore(target, landingAnchors[target])}
+      />
       {landing && <LandingScrollbar />}
     </main>
     {!landing && <CoreApp onHome={() => setLanding(true)} />}

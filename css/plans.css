@@ -49,17 +49,17 @@
   padding: 8px 16px 8px 10px;
   border: 0;
   border-radius: 11px;
-  background: transparent;
-  color: #65766a;
+  background: #eef0ec;
+  color: #7d8981;
   text-align: left;
   transition: background-color .2s ease, color .2s ease, box-shadow .2s ease;
 }
 
-.pp-switch:hover { background: #f0f4eb; }
+.pp-switch:hover { background: #e2e7de; color: #4f5f54; }
 .pp-switch.active {
-  background: var(--pp-forest);
+  background: #24402e;
   color: #f5f1e5;
-  box-shadow: 0 9px 20px rgba(39, 58, 44, .18);
+  box-shadow: 0 9px 20px rgba(24, 42, 30, .26);
 }
 
 .pp-switch-icon {
@@ -69,7 +69,7 @@
   place-items: center;
   flex: none;
   border-radius: 9px;
-  background: rgba(94, 124, 98, .12);
+  background: #e3e7df;
 }
 
 .pp-switch.active .pp-switch-icon { background: rgba(255, 255, 255, .14); }
@@ -241,6 +241,8 @@
 
 .pp-plate-scene,
 .pp-week-scene { perspective: 1100px; }
+
+.pp-week-scene { position: relative; }
 
 .pp-plate-card,
 .pp-week-card {
@@ -501,12 +503,20 @@
   display: grid;
   justify-items: center;
   gap: 7px;
+  margin: 0;
   padding: 9px 2px 8px;
   border: 1px solid rgba(255, 255, 255, .14);
   border-radius: 9px;
   background: rgba(255, 255, 255, .06);
   color: rgba(247, 245, 237, .72);
+  font-family: inherit;
   font-size: 8.5px;
+  line-height: 1.2;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color .18s ease, background .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease;
 }
 
 .pp-week-mini-day i {
@@ -522,6 +532,19 @@
 .pp-week-mini-day.is-today i { background: #2c4634; box-shadow: none; }
 .pp-week-mini-day small { font-size: 8px; font-variant-numeric: tabular-nums; opacity: .8; }
 
+.pp-week-mini-day:hover { border-color: rgba(247, 245, 237, .4); }
+.pp-week-mini-day:hover:not(.has-session):not(.is-today) { background: rgba(247, 245, 237, .12); }
+.pp-week-mini-day.is-active {
+  border-color: rgba(227, 197, 141, .7);
+  background: rgba(214, 188, 137, .22);
+  color: #fbf2de;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(8, 18, 11, .3);
+}
+.pp-week-mini-day.is-today:hover,
+.pp-week-mini-day.is-today.is-active { background: rgba(247, 245, 237, .96); color: #2c4634; }
+.pp-week-mini-day:focus-visible { outline: 2px solid rgba(227, 197, 141, .85); outline-offset: 2px; }
+
 .pp-week-mini-foot {
   display: flex;
   align-items: center;
@@ -532,6 +555,278 @@
   color: rgba(247, 245, 237, .72);
   font-size: 8.5px;
   letter-spacing: .02em;
+}
+
+/* ---------------- week day popover ---------------- */
+
+.pp-week-pop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 8;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.pp-week-pop-card {
+  position: relative;
+  flex: 0 0 auto;
+  width: min(320px, 100%);
+  padding: 13px 14px;
+  border: 1px solid rgba(247, 245, 237, .2);
+  border-radius: 15px;
+  background: linear-gradient(160deg, rgba(38, 57, 43, .97), rgba(19, 32, 23, .98));
+  box-shadow: 0 24px 48px rgba(8, 18, 11, .45), inset 0 1px 0 rgba(255, 255, 255, .12);
+  -webkit-backdrop-filter: blur(14px) saturate(1.05);
+  backdrop-filter: blur(14px) saturate(1.05);
+  color: #f5f1e5;
+  pointer-events: auto;
+}
+
+.pp-week-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.pp-week-pop-day {
+  color: rgba(247, 245, 237, .66);
+  font-size: 11px;
+  letter-spacing: .08em;
+}
+
+.pp-week-pop-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(214, 188, 137, .18);
+  color: #f0dcb8;
+  font-size: 9.5px;
+  letter-spacing: .04em;
+}
+
+.pp-week-pop-tag.is-muted {
+  background: rgba(247, 245, 237, .12);
+  color: rgba(247, 245, 237, .78);
+}
+
+.pp-week-pop-min {
+  margin-left: auto;
+  color: rgba(247, 245, 237, .7);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-week-pop-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -6px -4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(247, 245, 237, .08);
+  color: rgba(247, 245, 237, .7);
+  cursor: pointer;
+  transition: background .18s ease, color .18s ease;
+}
+
+.pp-week-pop-close:hover { background: rgba(247, 245, 237, .16); color: #f5f1e5; }
+.pp-week-pop-close:focus-visible { outline: 2px solid rgba(227, 197, 141, .85); outline-offset: 1px; }
+
+.pp-week-pop-title {
+  display: block;
+  margin-top: 9px;
+  color: #f7f2e4;
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+
+.pp-week-pop-copy {
+  margin: 5px 0 0;
+  color: rgba(247, 245, 237, .72);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.pp-week-pop-links {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.pp-week-pop-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 1px solid rgba(227, 197, 141, .28);
+  border-radius: 9px;
+  background: rgba(227, 197, 141, .1);
+  color: #f3e3c4;
+  font-size: 11px;
+  text-decoration: none;
+  transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+
+.pp-week-pop-link span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pp-week-pop-link small {
+  color: rgba(247, 245, 237, .55);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-week-pop-link:hover {
+  border-color: rgba(227, 197, 141, .5);
+  background: rgba(227, 197, 141, .18);
+  transform: translateY(-1px);
+}
+
+.pp-week-pop-link:focus-visible { outline: 2px solid #e3c58d; outline-offset: 2px; }
+
+.pp-week-pop-empty {
+  margin: 8px 0 0;
+  color: rgba(247, 245, 237, .5);
+  font-size: 10px;
+}
+
+@media (max-width: 900px) {
+  .pp-week-pop {
+    bottom: calc(100% + 4px);
+    justify-content: flex-end;
+  }
+
+  .pp-week-pop-card {
+    width: min(300px, calc(100vw - 44px));
+    padding: 11px 13px;
+  }
+
+  .pp-week-pop-title { margin-top: 7px; font-size: 15.5px; }
+  .pp-week-pop-copy { margin-top: 4px; }
+  .pp-week-pop-links { gap: 5px; margin-top: 8px; }
+  .pp-week-pop-link { padding: 6px 8px; }
+}
+
+/* ---------------- exercise hero rework ---------------- */
+
+@media (min-width: 901px) {
+  .pp-hero-exercise .pp-hero-inner {
+    align-items: start;
+    min-height: 470px;
+    padding: 40px 40px 40px 42px;
+  }
+
+  .pp-hero-exercise .pp-hero-copy { max-width: 640px; }
+  .pp-hero-exercise .pp-kicker { font-size: 11.5px; }
+
+  .pp-hero-exercise h1 { font-size: clamp(40px, 4.7vw, 64px); }
+
+  .pp-hero-exercise .pp-hero-lede {
+    max-width: 540px;
+    margin-top: 17px;
+    font-size: 15px;
+  }
+
+  .pp-hero-exercise .pp-meta-row { margin-top: 26px; gap: 9px; }
+
+  .pp-hero-exercise .pp-chip {
+    padding: 8px 13px;
+    font-size: 12px;
+  }
+
+  .pp-hero-exercise .pp-hero-instrument {
+    align-self: end;
+    width: min(100%, 420px);
+  }
+
+  .pp-hero-exercise .pp-week-card {
+    padding: 8px 10px 10px;
+    border-color: rgba(247, 245, 237, .1);
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .pp-hero-exercise .pp-week-card .pp-plate-glass { display: none; }
+
+  .pp-hero-exercise .pp-week-card .pp-instrument-head {
+    font-size: 12px;
+    text-shadow: 0 1px 8px rgba(8, 18, 11, .55);
+  }
+
+  .pp-hero-exercise .pp-week-mini {
+    gap: 6px;
+    margin-top: 14px;
+  }
+
+  .pp-hero-exercise .pp-week-mini-day {
+    gap: 9px;
+    padding: 13px 3px 12px;
+    border-color: rgba(247, 245, 237, .34);
+    border-radius: 10px;
+    background: rgba(22, 35, 25, .5);
+    color: rgba(247, 245, 237, .95);
+    font-size: 12px;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+
+  .pp-hero-exercise .pp-week-mini-day i { width: 7px; height: 7px; }
+  .pp-hero-exercise .pp-week-mini-day small { font-size: 11px; }
+
+  .pp-hero-exercise .pp-week-mini-day.has-session {
+    border-color: rgba(247, 245, 237, .4);
+    background: rgba(214, 188, 137, .26);
+    color: #fbefd9;
+  }
+
+  .pp-hero-exercise .pp-week-mini-day.has-session i { background: #e3c58d; box-shadow: 0 0 0 4px rgba(217, 184, 127, .18); }
+
+  .pp-hero-exercise .pp-week-mini-day.is-today {
+    border-color: rgba(247, 245, 237, .6);
+    background: rgba(247, 245, 237, .94);
+    color: #2c4634;
+  }
+
+  .pp-hero-exercise .pp-week-mini-day.is-today i { background: #2c4634; box-shadow: none; }
+
+  .pp-hero-exercise .pp-week-mini-day:hover { border-color: rgba(247, 245, 237, .62); }
+  .pp-hero-exercise .pp-week-mini-day.has-session:hover { background: rgba(214, 188, 137, .32); }
+  .pp-hero-exercise .pp-week-mini-day.is-today:hover { background: rgba(247, 245, 237, .98); }
+
+  .pp-hero-exercise .pp-week-mini-day.is-active {
+    border-color: rgba(227, 197, 141, .8);
+    background: rgba(214, 188, 137, .3);
+    color: #fbf2de;
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px rgba(8, 18, 11, .36);
+  }
+
+  .pp-hero-exercise .pp-week-mini-day.is-today.is-active {
+    background: rgba(247, 245, 237, .98);
+    color: #2c4634;
+  }
+
+  .pp-hero-exercise .pp-week-mini-foot {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top-color: rgba(247, 245, 237, .16);
+    color: rgba(247, 245, 237, .8);
+    font-size: 11px;
+    text-shadow: 0 1px 8px rgba(8, 18, 11, .55);
+  }
 }
 
 /* ---------------- section headers ---------------- */
@@ -1350,6 +1645,17 @@
 .pp-flex-card p,
 .pp-life-card p { margin: 6px 0 0; color: #6b7b6e; font-size: 11px; line-height: 1.8; }
 
+.pp-life-card .pp-flex-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.pp-life-card .pp-flex-icon svg { width: 22px; height: 22px; }
+
+.pp-life-card h3 { font-size: 15px; }
+.pp-life-card p { font-size: 12.5px; }
+
 .pp-flex-card small {
   color: #9a8a73;
   font-size: 8.5px;
@@ -1565,10 +1871,22 @@
 
 .pp-session-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
+
+.pp-session-head:has(.pp-tutorial-comic) { padding-top: 22px; }
+
+.pp-session-head-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.pp-session-head-main > div { min-width: 0; }
+.pp-session-head-main h3 { margin-top: 0; }
 
 .pp-session-head h3 {
   margin: 6px 0 0;
@@ -1602,6 +1920,122 @@
 }
 
 .pp-session-focus { margin: 10px 0 0; color: #819080; font-size: 10.5px; }
+
+/* From Uiverse.io by chase2k25 - https://uiverse.io/chase2k25/witty-squid-83
+   MIT License, Copyright (c) Cobp (Fabio Cobb), chase2k25 (chandu.exe) */
+.pp-tutorial-comic {
+  flex: none;
+  padding: 10px;
+  border: 3px solid #000;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 1);
+}
+
+.pp-tutorial-chips {
+  display: flex;
+  transform-style: preserve-3d;
+  transform: perspective(1000px);
+}
+
+.pp-tutorial-chip {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  width: 40px;
+  height: 46px;
+  margin: -3px;
+  border: none;
+  outline: none;
+  background-color: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: 300ms ease-out;
+}
+
+.pp-tutorial-chip::after {
+  position: absolute;
+  content: "";
+  inset: 0;
+  width: 40px;
+  height: 40px;
+  background-color: var(--chip);
+  border: 3px solid #000;
+  border-radius: 5px;
+  box-shadow: 3px 3px 0 0 #000;
+  pointer-events: none;
+  transition: 300ms cubic-bezier(.175, .885, .32, 1.275);
+}
+
+.pp-tutorial-chip::before {
+  position: absolute;
+  content: attr(data-label);
+  left: 50%;
+  bottom: calc(100% + 2px);
+  padding: 3px 7px;
+  border: 2px solid #000;
+  border-radius: 5px;
+  background-color: #fef3c7;
+  color: #000;
+  font-size: 10px;
+  letter-spacing: 1px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform-origin: bottom center;
+  transform: translateX(-50%) scale(.5) translateY(6px);
+  transition:
+    all 300ms cubic-bezier(.175, .885, .32, 1.275),
+    opacity 300ms ease-out,
+    visibility 300ms ease-out;
+  pointer-events: none;
+}
+
+.pp-tutorial-chip:hover {
+  transform: scale(1.5) translateY(-4px);
+  z-index: 99999;
+}
+
+.pp-tutorial-chip:hover::before,
+.pp-tutorial-chip:focus-visible::before {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) scale(1) translateY(0);
+}
+
+.pp-tutorial-chip:focus-visible::before { background-color: #e0e9d8; }
+
+.pp-tutorial-chip:focus-visible {
+  outline: 2px solid #000;
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+
+.pp-tutorial-chip:active::after {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 0 #000;
+}
+
+.pp-tutorial-chip:hover + .pp-tutorial-chip {
+  transform: scale(1.3) translateY(-3px);
+  z-index: 9999;
+}
+
+.pp-tutorial-chip:hover + .pp-tutorial-chip + .pp-tutorial-chip {
+  transform: scale(1.15);
+  z-index: 999;
+}
+
+.pp-tutorial-chip:has(+ .pp-tutorial-chip:hover) {
+  transform: scale(1.3) translateY(-3px);
+  z-index: 9999;
+}
+
+.pp-tutorial-chip:has(+ .pp-tutorial-chip + .pp-tutorial-chip:hover) {
+  transform: scale(1.15);
+  z-index: 999;
+}
 
 .pp-steps { display: grid; gap: 0; margin: 18px 0 0; padding: 0; list-style: none; }
 
@@ -1761,8 +2195,8 @@
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: #718277;
-  font-size: 11px;
+  color: #3a423c;
+  font-size: 20px;
   font-weight: 600;
   transition: color .2s ease;
 }
@@ -2065,7 +2499,8 @@
   .pp-session-tab strong { font-size: 11px; }
   .pp-session-tab small { font-size: 8.5px; }
   .pp-session-panel { padding: 18px 16px; }
-  .pp-session-head { flex-direction: column; gap: 8px; }
+  .pp-session-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .pp-session-head-main { gap: 12px; }
   .pp-session-head h3 { font-size: 20px; }
   .pp-session-head h3 small { display: block; margin: 3px 0 0; }
   .pp-steps li { grid-template-columns: 30px minmax(0, 1fr) 24px; gap: 9px; }
@@ -2073,7 +2508,7 @@
   .pp-step-check svg { width: 24px; height: 24px; }
   .pp-step-num { font-size: 17px; }
   .pp-intensity { padding: 16px; }
-  .pp-intensity-btn { font-size: 10px; }
+  .pp-intensity-btn { font-size: 18px; }
   .pp-intensity-copy { padding: 14px; }
   .pp-dark { padding: 24px 20px; }
   .pp-dark-actions { flex-direction: column; }

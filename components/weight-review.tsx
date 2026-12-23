@@ -161,7 +161,7 @@ export function WeightReviewSection() {
         <div className="weight-review-empty">
           <div>
             <strong>还没有体重记录</strong>
-            <p>在今日概览的体重卡记下第一笔，趋势会从这里开始。</p>
+            <p>在今日概览的体重卡记下第一笔就好，趋势会从这里慢慢长出来。</p>
           </div>
           <button type="button" className="subtle-button" onClick={() => setPage("dashboard")}>去记录</button>
         </div>

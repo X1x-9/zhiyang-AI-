@@ -144,7 +144,9 @@ model WorkoutRecord {
 
 model KnowledgeChunk {
   id          String    @id @default(cuid())
+  docId       String?   @db.VarChar(64)
   title       String
+  section     String?   @db.VarChar(191)
   source      String    @db.VarChar(512)
   content     String    @db.LongText
   embedding   Json?
@@ -152,4 +154,59 @@ model KnowledgeChunk {
   createdAt   DateTime  @default(now())
 
   @@index([source])
+  @@index([docId])
+}
+
+model PriceSource {
+  id                  Int                @id @default(autoincrement())
+  key                 String             @unique @db.VarChar(20)
+  area                String             @db.VarChar(40)
+  authority           String             @db.VarChar(120)
+  cadence             String             @default("weekly") @db.VarChar(10)
+  enabled             Boolean            @default(true)
+  lastCheckedAt       DateTime?
+  lastSuccessAt       DateTime?
+  lastExpiryCheckAt   DateTime?
+  nextAttemptAt       DateTime?
+  consecutiveFailures Int                @default(0)
+  lastStatus          String?            @db.VarChar(20)
+  lastError           String?            @db.VarChar(500)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  history             FoodPriceHistory[]
+  logs                PriceCrawlLog[]
+}
+
+model FoodPriceHistory {
+  id         Int         @id @default(autoincrement())
+  sourceKey  String      @db.VarChar(20)
+  kind       String      @default("market") @db.VarChar(12)
+  itemId     String      @db.VarChar(40)
+  price      Float
+  unit       String      @db.VarChar(24)
+  date       DateTime    @db.Date
+  period     String?     @db.VarChar(30)
+  sourceName String      @db.VarChar(120)
+  url        String      @db.VarChar(600)
+  flagged    Boolean     @default(false)
+  flagReason String?     @db.VarChar(200)
+  crawledAt  DateTime    @default(now())
+  source     PriceSource @relation(fields: [sourceKey], references: [key], onDelete: Cascade)
+
+  @@unique([sourceKey, kind, itemId, date])
+  @@index([sourceKey, date])
+  @@index([itemId, date])
+}
+
+model PriceCrawlLog {
+  id         Int         @id @default(autoincrement())
+  sourceKey  String      @db.VarChar(20)
+  startedAt  DateTime    @default(now())
+  durationMs Int         @default(0)
+  status     String      @db.VarChar(20)
+  items      Int         @default(0)
+  message    String?     @db.VarChar(500)
+  source     PriceSource @relation(fields: [sourceKey], references: [key], onDelete: Cascade)
+
+  @@index([sourceKey, startedAt])
 }

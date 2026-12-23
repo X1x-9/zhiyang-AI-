@@ -15,6 +15,10 @@ const calls = [
   ["calculate_nutrition", { items: [{ name: "米饭", amountGrams: 150 }, { name: "鸡胸肉", amountGrams: 120 }] }],
   ["safety_check", { question: "最近总是失眠，白天很累怎么办" }],
   ["get_weather_forecast", { city: "北京", days: 2 }],
+  ["getRegionalFoodPrices", { city: "成都", items: ["猪肉", "鸡蛋"] }],
+  ["getFoodPriceTrend", { city: "成都", item: "猪肉", days: 30 }],
+  ["findAffordableAlternatives", { city: "成都", item: "猪肉", limit: 3 }],
+  ["optimizeMealBudget", { options: [{ name: "方案A", cost: 31.5, kcal: 1800, proteinG: 80 }, { name: "方案B", cost: 24, kcal: 1750, proteinG: 82 }], budget: 30 }],
 ];
 
 try {

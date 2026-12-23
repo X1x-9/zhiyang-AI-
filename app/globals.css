@@ -17,6 +17,9 @@
 @import "../css/landing-hero.css";
 @import "../css/landing-sections.css";
 @import "../css/landing-scrollbar.css";
+@import "../css/ai-evidence.css";
+@import "../css/review.css";
+@import "../css/dining.css";
 
 @font-face {
   font-family: "Lemi XiaoYu";

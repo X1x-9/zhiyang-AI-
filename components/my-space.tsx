@@ -1,6 +1,10 @@
 "use client";
 
 import * as React from "react";
+import type { HabitHints } from "@/lib/behavior-signals";
+import { DiningPreferences } from "./dining-preferences";
+import type { PriceBook } from "@/lib/regional-prices";
+import { withoutOneTime } from "@/lib/menu-checks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, useReducedMotion, useSpring } from "framer-motion";
 import {
@@ -233,10 +237,9 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
   const planQuery = useQuery({
     queryKey: ["plan"],
     queryFn: async () => {
-      const response = await fetch("/api/plans/latest");
+      const response = await fetch("/api/plans/latest?hints=1");
       if (!response.ok) return null;
-      const data = (await response.json().catch(() => null)) as { plan?: PlanDocument | null } | null;
-      return data?.plan ?? null;
+      return (await response.json().catch(() => null)) as { plan?: PlanDocument | null; hints?: HabitHints } | null;
     },
     enabled: hasStored,
   });
@@ -284,7 +287,7 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
   const syncedWeightKg = weightDirty
     ? weightInput
     : latestWeight !== null ? latestWeight.toFixed(1) : draft.weightKg;
-  const syncedDraft: SpaceProfile = { ...draft, weightKg: syncedWeightKg };
+  const syncedDraft = React.useMemo(() => ({ ...draft, weightKg: syncedWeightKg }), [draft, syncedWeightKg]);
   const displayWeight = latestWeight !== null
     ? latestWeight.toFixed(1)
     : syncedWeightKg.trim() && Number.isFinite(Number(syncedWeightKg)) ? Number(syncedWeightKg).toFixed(1) : "";
@@ -300,8 +303,27 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
   const weightError = errors.weightKg ?? (weightMessage.kind === "error" ? weightMessage.text : "");
 
   const completeness = spaceCompleteness(syncedDraft);
-  const plans = buildSpacePlans(syncedDraft);
-  const generatedPlan = planQuery.data ?? null;
+  const city = draft.city.trim();
+  const [quotedCity, setQuotedCity] = React.useState(city);
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setQuotedCity(city), 420);
+    return () => window.clearTimeout(timer);
+  }, [city]);
+  const marketQuery = useQuery({
+    queryKey: ["retail-prices", quotedCity],
+    enabled: city.length >= 2 && quotedCity === city,
+    staleTime: 600_000, refetchInterval: 3_600_000, retry: 1,
+    queryFn: async ({ signal }) => {
+      const res = await fetch("/api/prices?city=" + encodeURIComponent(quotedCity), { signal });
+      if (!res.ok) throw new Error("报价暂时不可用");
+      return (await res.json() as { book: PriceBook | null }).book;
+    },
+  });
+  const market = quotedCity === city ? marketQuery.data : null;
+  const plans = React.useMemo(() => buildSpacePlans(syncedDraft, market), [syncedDraft, market]);
+  const uncommitted = draft !== draftBase || weightDirty;
+  const generatedPlan = uncommitted ? null : planQuery.data?.plan ?? null;
+  const hints = planQuery.data?.hints;
   const dietView = generatedPlan && generatedPlan.diet.meals.length > 0 ? generatedPlan.diet : plans.diet;
   const movementView = generatedPlan ? generatedPlan.movement : plans.movement;
   const dietLabelView = generatedPlan?.profileSnapshot?.dietLabel ?? dietText(draft.diet);
@@ -527,6 +549,8 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
     setErrors({});
     void queryClient.invalidateQueries({ queryKey: ["profile"] });
     void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    queryClient.removeQueries({ queryKey: ["plan"], type: "inactive" });
+    void queryClient.invalidateQueries({ queryKey: ["plan"] });
     setStatus({ kind: "idle", text: "资料已保存，正在按资料生成计划…" });
     setPlanGenerating(true);
 
@@ -536,6 +560,8 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
       if (!response.ok || !result?.plan?.version) throw new Error(result?.message ?? "计划生成失败，请稍后重试。");
       void queryClient.invalidateQueries({ queryKey: ["plan"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      setDraft(withoutOneTime(persisted));
+      void queryClient.invalidateQueries({ queryKey: ["profile"] });
       window.dispatchEvent(new CustomEvent("plan-generated", { detail: { version: result.plan.version } }));
       setStatus({
         kind: "saved",
@@ -827,7 +853,7 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
                 />
               </Field>
 
-              <Field id="ms-city" label="所在城市" hint="选填 · 训练计划会参考天气" error={errors.city}>
+              <Field id="ms-city" label="所在城市" hint="选填 · 匹配食材价格和天气" error={errors.city}>
                 <input
                   className="ms-input"
                   id="ms-city"
@@ -855,6 +881,12 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
               <ChoiceGroup legend="每周训练次数" value={draft.days} options={dayOptions} onChange={(value) => update("days", value)} error={errors.days} />
               <ChoiceGroup legend="每次训练时长" value={draft.minutes} options={minuteOptions} onChange={(value) => update("minutes", value)} error={errors.minutes} />
             </div>
+            {hints?.training && draft.minutes === hints.training.from && (
+              <div className="dm-foot dm-history">
+                <p>过去 14 天有 {hints.training.days} 天只勾选了部分 {hints.training.from} 分钟训练步骤。想试试更短的安排吗？</p>
+                <button type="button" className="dm-link" onClick={() => update("minutes", hints.training!.to)}>改为 {hints.training.to} 分钟</button>
+              </div>
+            )}
             <EquipmentPicker value={draft.equipment} onChange={(value) => update("equipment", value)} error={errors.equipment} />
           </section>
 
@@ -864,11 +896,12 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
             </div>
             <ChoiceGroup legend="饮食偏好" value={draft.diet} options={dietOptions} onChange={(value) => update("diet", value)} wide error={errors.diet} />
             <div className="ms-grid ms-grid-spaced">
-              <Field id="ms-budget" label="每日饮食预算" hint="元 / 天" error={errors.budget}>
+              <Field id="ms-budget" label="每日预算上限" hint="元 / 天，选填" error={errors.budget}>
                 <input
                   className="ms-input"
                   id="ms-budget"
                   type="number"
+                  step="0.01"
                   inputMode="decimal"
                   min={0}
                   max={1000}
@@ -885,13 +918,16 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
                   id="ms-avoid"
                   value={draft.avoid}
                   maxLength={80}
-                  placeholder="例如：花生、乳糖、海鲜"
+                  placeholder="如酸奶、鸡蛋，多项用顿号分开"
                   aria-invalid={Boolean(errors.avoid)}
                   aria-describedby={errors.avoid ? "ms-avoid-error" : undefined}
                   onChange={(event) => update("avoid", event.target.value)}
                 />
               </Field>
             </div>
+            <DiningPreferences profile={draft} feedback={hints?.food} preview={plans.diet.decision} disabled={saving || clearing}
+              pricing={!!city && (city !== quotedCity || marketQuery.isFetching)}
+              onChange={next => { setDraft(next); setStatus({ kind: "idle", text: "用餐条件已更新，保存后生成计划。" }); }} />
           </section>
 
           <div className="ms-form-foot">
@@ -989,8 +1025,8 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
             <article className="ms-plan">
               <div className="ms-plan-head">
                 <div>
-                  <h3>一日四餐，留出替换的余地。</h3>
-                  <p>{dietLabelView} · {draft.budget.trim() ? `预算约 ¥${draft.budget.trim()}/天` : "未填写预算"}</p>
+                  <h3>{generatedPlan && !generatedPlan.diet.notice ? "已生成的餐食安排" : "按当前填写预览餐食"}</h3>
+                  <p>{dietLabelView} · {draft.budget.trim() ? `每日上限 ¥${draft.budget.trim()}` : "未填写预算"}</p>
                 </div>
               </div>
               <ol className="ms-meals">

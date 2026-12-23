@@ -1,12 +1,15 @@
 "use client";
 
 import * as React from "react";
+import { MenuDecision } from "./menu-decision";
+import { costLabel } from "@/lib/meal-planner";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useInView, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
+  ArrowUpRight,
   Check,
   Clock3,
   Dumbbell,
@@ -17,6 +20,7 @@ import {
   Leaf,
   Loader2,
   MessageCircle,
+  PlayCircle,
   RotateCw,
   Salad,
   Send,
@@ -33,7 +37,11 @@ import {
 import { FoodGuide } from "@/components/food-guide";
 import { Reveal } from "@/components/experience";
 import { GlitchButton } from "@/components/glitch-button";
+import { SessionTutorialCard } from "@/components/session-tutorial-card";
+import { SourceDrawer, type SourceDrawerItem } from "@/components/source-drawer";
+import { sourceLabel } from "@/lib/assistant-meta";
 import { chinaWeekDates, type DashboardData } from "@/lib/dashboard";
+import { sessionTutorials } from "@/lib/exercise-tutorials";
 import type { DynamicPlanAdjustment } from "@/lib/plan-adjustment";
 import type { PlanDocument, PlanVersionSummary } from "@/lib/plan-engine";
 import { createEmptySpaceProfile, dietLabels, spaceCompleteness, type SpaceProfile, type SpaceSession } from "@/lib/space";
@@ -233,7 +241,7 @@ type PlanState = {
   deleting: boolean;
   restoringAdjustment: boolean;
   error: string | null;
-  generate: (feedback?: string, options?: { silentError?: boolean }) => Promise<PlanGenerateOutcome>;
+  generate: (feedback?: string, options?: { silentError?: boolean; selection?: { id: string; version: number } }) => Promise<PlanGenerateOutcome>;
   chat: (messages: Array<{ role: "user" | "assistant"; content: string }>, kind: PlanKind) => Promise<PlanChatReply>;
   activate: (version: number) => Promise<void>;
   remove: (versions: number[]) => Promise<PlanDeleteOutcome>;
@@ -320,7 +328,7 @@ function useGeneratedPlan(hasStored: boolean): PlanState {
     };
   }, [hasStored, refresh]);
 
-  const generate = React.useCallback(async (feedback?: string, options?: { silentError?: boolean }): Promise<PlanGenerateOutcome> => {
+  const generate = React.useCallback(async (feedback?: string, options?: { silentError?: boolean; selection?: { id: string; version: number } }): Promise<PlanGenerateOutcome> => {
     if (!hasStored || loading || chatting || activating !== null || deleting) {
       return { ok: false, message: "正在处理上一个操作，请稍候再试。" };
     }
@@ -330,11 +338,12 @@ function useGeneratedPlan(hasStored: boolean): PlanState {
       const response = await fetch("/api/plans/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(feedback?.trim() ? { feedback: feedback.trim() } : {}),
+        body: JSON.stringify(options?.selection ? { selection: options.selection } : feedback?.trim() ? { feedback: feedback.trim() } : {}),
       });
       const data = (await response.json().catch(() => null)) as PlanStateResponse | null;
       if (!response.ok || !data?.plan) throw new Error(data?.message ?? "计划生成失败，请稍后重试。");
       applyState(data);
+      void queryClient.invalidateQueries({ queryKey: ["profile"] });
       void queryClient.invalidateQueries({ queryKey: ["plan"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       return {
@@ -688,27 +697,76 @@ function PlateInstrument() {
   );
 }
 
+type WeekInstrumentDay = {
+  label: string;
+  short: string;
+  title: string;
+  minutes: number;
+  hasSession: boolean;
+  session: SpaceSession | null;
+  sample: boolean;
+  pending: boolean;
+};
+
+const weekToneLabels: Record<SpaceSession["tone"], string> = {
+  strength: "力量",
+  cardio: "有氧",
+  mobility: "活动度",
+};
+
 function WeekInstrument({ plan, hasStored }: { plan?: PlanDocument | null; hasStored: boolean }) {
   const [today, setToday] = React.useState(-1);
+  const [active, setActive] = React.useState<number | null>(null);
+  const closeTimer = React.useRef<number | null>(null);
+  const pressType = React.useRef<string>("mouse");
   const sceneRef = React.useRef<HTMLDivElement>(null);
   const tilt = useTilt(sceneRef);
+  const reduce = useReducedMotion();
 
   React.useEffect(() => {
     const frame = requestAnimationFrame(() => setToday(shanghaiWeekdayIndex()));
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  const days = plan
+  const cancelClose = React.useCallback(() => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  }, []);
+
+  const scheduleClose = React.useCallback(() => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null;
+      setActive(null);
+    }, 220);
+  }, [cancelClose]);
+
+  React.useEffect(() => cancelClose, [cancelClose]);
+
+  const days: WeekInstrumentDay[] = plan
     ? plan.movement.week.map((day) => ({
         label: day.label,
         short: day.short,
         title: day.session?.title ?? "休息",
         minutes: day.session?.minutes ?? 0,
-        tone: day.session ? "session" : "rest",
+        hasSession: Boolean(day.session),
+        session: day.session,
+        sample: false,
+        pending: false,
       }))
-    : hasStored
-      ? weekPlan.map((day) => ({ label: day.label, short: day.short, title: day.title, minutes: day.minutes, tone: day.tone }))
-      : weekPlan.map((day) => ({ label: day.label, short: day.short, title: "待生成", minutes: 0, tone: "rest" as const }));
+    : weekPlan.map((day) => ({
+        label: day.label,
+        short: day.short,
+        title: hasStored ? day.title : "待生成",
+        minutes: hasStored ? day.minutes : 0,
+        hasSession: false,
+        session: null,
+        sample: hasStored,
+        pending: !hasStored,
+      }));
+
   const spoken = days.filter((day) => day.minutes > 0).map((day) => `${day.label}${day.title}${day.minutes}分钟`).join("，");
   const ariaLabel = plan
     ? `按资料生成的周节奏：${spoken}。`
@@ -721,25 +779,173 @@ function WeekInstrument({ plan, hasStored }: { plan?: PlanDocument | null; hasSt
       ? "3 次活动 · 约 70 分钟"
       : "保存资料后生成";
 
+  const activeDay = active !== null ? days[active] : null;
+  const activeTutorials = activeDay?.session ? sessionTutorials(activeDay.session).slice(0, 3) : [];
+  const activeTag = activeDay?.session
+    ? weekToneLabels[activeDay.session.tone]
+    : activeDay?.pending
+      ? "待生成"
+      : activeDay?.sample
+        ? "示例"
+        : null;
+  const activeMeta = !activeDay
+    ? ""
+    : activeDay.pending
+      ? "未生成"
+      : activeDay.minutes > 0
+        ? `${activeDay.minutes} 分钟`
+        : activeDay.sample
+          ? "不计时"
+          : "休息日";
+  const activeCopy = !activeDay
+    ? ""
+    : activeDay.pending
+      ? "保存资料并生成计划后，这里会换成你的安排。"
+      : activeDay.sample
+        ? "示例安排；生成计划后，会换成你的动作和教学。"
+        : activeDay.session
+          ? activeDay.session.focus
+          : "留给恢复，散步、拉伸都算活动。";
+
   return (
-    <div className="pp-instrument-float">
+    <div
+      className="pp-instrument-float"
+      onPointerEnter={cancelClose}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") scheduleClose();
+      }}
+      onFocusCapture={cancelClose}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setActive(null);
+      }}
+    >
       <div className="pp-week-scene" ref={sceneRef} {...tilt}>
         <div className="pp-week-card">
           <span className="pp-plate-glass" aria-hidden="true" />
           <div className="pp-week-body">
             <div className="pp-instrument-head"><span>本周节奏</span></div>
-            <div className="pp-week-mini" role="img" aria-label={ariaLabel}>
-              {days.map((day, index) => (
-                <div key={day.label} className={`pp-week-mini-day ${day.tone === "session" ? "has-session" : ""} ${index === today ? "is-today" : ""}`} aria-hidden="true">
-                  <span>{day.short}</span>
-                  <i />
-                  <small>{day.minutes > 0 ? `${day.minutes}′` : "·"}</small>
-                </div>
-              ))}
+            <div
+              className="pp-week-mini"
+              role="group"
+              aria-label={ariaLabel}
+              onPointerMove={(event) => {
+                if (event.pointerType !== "mouse") return;
+                cancelClose();
+                const cell = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-week-day]");
+                const index = cell ? Number(cell.dataset.weekDay) : Number.NaN;
+                if (!Number.isNaN(index)) setActive((current) => (current === index ? current : index));
+              }}
+              onPointerLeave={(event) => {
+                if (event.pointerType === "mouse") scheduleClose();
+              }}
+            >
+              {days.map((day, index) => {
+                const tutorials = day.session ? sessionTutorials(day.session) : [];
+                const label = day.pending
+                  ? `${day.label}，待生成`
+                  : day.session
+                    ? `${day.label}，${day.title}，${day.minutes} 分钟${tutorials.length ? "，可看教学视频" : ""}`
+                    : `${day.label}，${day.title}${day.sample ? "，示例安排" : ""}`;
+                return (
+                  <button
+                    key={day.label}
+                    type="button"
+                    data-week-day={index}
+                    className={`pp-week-mini-day ${day.hasSession ? "has-session" : ""} ${index === today ? "is-today" : ""} ${active === index ? "is-active" : ""}`}
+                    aria-label={label}
+                    aria-expanded={active === index}
+                    aria-controls="pp-week-day-detail"
+                    onPointerDown={(event) => { pressType.current = event.pointerType; }}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType !== "mouse") return;
+                      cancelClose();
+                      setActive(index);
+                    }}
+                    onFocus={(event) => {
+                      if (!event.currentTarget.matches(":focus-visible")) return;
+                      cancelClose();
+                      setActive(index);
+                    }}
+                    onBlur={scheduleClose}
+                    onClick={() => {
+                      if (pressType.current !== "mouse") setActive((current) => (current === index ? null : index));
+                    }}
+                  >
+                    <span>{day.short}</span>
+                    <i aria-hidden="true" />
+                    <small>{day.minutes > 0 ? `${day.minutes}′` : "·"}</small>
+                  </button>
+                );
+              })}
             </div>
             <div className="pp-week-mini-foot"><Footprints size={13} aria-hidden="true" /> {foot} · {todayLabel(today)}</div>
           </div>
         </div>
+        <AnimatePresence>
+          {activeDay ? (
+            <motion.div
+              id="pp-week-day-detail"
+              className="pp-week-pop"
+              initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.96 }}
+              animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+              exit={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98, transition: { duration: 0.16, ease } }}
+              transition={reduce ? { duration: 0.15 } : { type: "spring", stiffness: 420, damping: 32 }}
+              onPointerEnter={cancelClose}
+              onPointerLeave={(event) => {
+                if (event.pointerType === "mouse") scheduleClose();
+              }}
+            >
+              <div className="pp-week-pop-card">
+                <div className="pp-week-pop-head">
+                  <span className="pp-week-pop-day">{activeDay.label}</span>
+                  {activeTag ? <span className={`pp-week-pop-tag ${activeDay.session ? "" : "is-muted"}`}>{activeTag}</span> : null}
+                  <span className="pp-week-pop-min">{activeMeta}</span>
+                  <button type="button" className="pp-week-pop-close" aria-label="关闭当天详情" onClick={() => setActive(null)}>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </div>
+                <motion.div
+                  key={`${active}-${activeDay.title}`}
+                  initial={reduce ? false : { opacity: 0, x: 6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: reduce ? 0 : 0.18, ease }}
+                >
+                  <strong className="pp-week-pop-title">{activeDay.title}</strong>
+                  <p className="pp-week-pop-copy">{activeCopy}</p>
+                  {activeTutorials.length ? (
+                    <div className="pp-week-pop-links">
+                      {activeTutorials.map((item, index) => (
+                        <motion.a
+                          key={`${item.action}-${item.bvid}`}
+                          className="pp-week-pop-link"
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`${item.action}教学视频：${item.name}（${item.author}，B 站）`}
+                          title={item.proxy ? `${item.name}（参考）` : `${item.name} · ${item.author}`}
+                          initial={reduce ? false : { opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: reduce ? 0 : 0.2, delay: reduce ? 0 : 0.04 + index * 0.04, ease }}
+                        >
+                          <PlayCircle size={14} aria-hidden="true" />
+                          <span>{item.action}{item.proxy ? "（参考）" : ""}</span>
+                          <small>{item.duration}</small>
+                          <ArrowUpRight size={12} aria-hidden="true" />
+                        </motion.a>
+                      ))}
+                    </div>
+                  ) : null}
+                  {activeDay.session && activeTutorials.length === 0 ? (
+                    <p className="pp-week-pop-empty">这一天暂时没有匹配的教学视频。</p>
+                  ) : null}
+                </motion.div>
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
       </div>
     </div>
   );
@@ -855,7 +1061,8 @@ function SectionHead({ eyebrow, title, copy }: { eyebrow: string; title: string;
 
 const mealTones = ["amber", "sage", "clay", "forest"] as const;
 
-function GeneratedDiet({ plan }: { plan: PlanDocument }) {
+function GeneratedDiet({ plan, generate, busy }: { plan: PlanDocument; generate: PlanState["generate"]; busy: boolean }) {
+  if (plan.diet.notice) return <p role="alert" className="dm-live is-warning"><Info size={16} />{plan.diet.notice}</p>;
   const effectiveDiet = plan.revisionState?.diet?.style ? dietLabels[plan.revisionState.diet.style] : plan.profileSnapshot.dietLabel;
   return (
     <div className="pp-generated-block">
@@ -865,6 +1072,8 @@ function GeneratedDiet({ plan }: { plan: PlanDocument }) {
           {effectiveDiet} · {plan.dataBasis.usesMealRecords ? "资料 + 近 7 天已确认餐食" : "按资料生成"}
         </span>
       </div>
+      {plan.diet.decision && <MenuDecision key={plan.version} decision={plan.diet.decision} busy={busy}
+        onChoose={async id => { await generate(undefined, { selection: { id, version: plan.version } }); }} />}
       <div className="pp-meal-grid">
         {plan.diet.meals.map((meal, index) => (
           <MealCard
@@ -875,7 +1084,7 @@ function GeneratedDiet({ plan }: { plan: PlanDocument }) {
               title: meal.title,
               detail: meal.detail,
               swap: meal.swap,
-              tags: [meal.kcalHint, effectiveDiet].filter((tag): tag is string => Boolean(tag)),
+              tags: [meal.kcalHint, meal.cost !== undefined ? costLabel(meal.cost) : effectiveDiet].filter((tag): tag is string => Boolean(tag)),
               tone: mealTones[index % mealTones.length],
             }}
           />
@@ -1100,6 +1309,76 @@ const agentStatusShort = {
   FAILED: "已回退",
 } as const;
 
+const planToolLabels: Record<string, string> = {
+  getUserPreferences: "用餐条件",
+  searchMealCandidates: "选餐",
+  checkMealConflicts: "配料核对",
+  estimateDailyCost: "预算核对",
+  compareMealPlans: "搭配对比",
+  chooseMealPlan: "方案选择",
+  getRecentMealSummary: "餐食汇总",
+  getNutritionTargets: "营养目标",
+  getWeatherForecast: "实时天气",
+  searchGuidelines: "指南检索",
+  applyFocus: "建议重点",
+  addCoachNote: "教练说明",
+  getRegionalFoodPrices: "当地价格",
+  getFoodPriceTrend: "价格走势",
+  findAffordableAlternatives: "更省替代",
+  optimizeMealBudget: "预算比较",
+};
+
+function PlanAgentBasis({ plan }: { plan: PlanDocument }) {
+  const [source, setSource] = React.useState<SourceDrawerItem | null>(null);
+  const agent = plan.agent;
+  const references = agent?.references ?? [];
+  const logs = agent?.toolLog ?? [];
+  if (!agent || (!references.length && !logs.length)) return null;
+  return (
+    <details className="pp-agent-basis">
+      <summary>
+        <Sparkles size={11} aria-hidden="true" />
+        <span>生成依据</span>
+        <small>{references.length} 条指南 · {logs.length} 次工具</small>
+      </summary>
+      <div className="pp-agent-basis-body">
+        {references.length > 0 && (
+          <ol aria-label="本次参考的指南资料">
+            {references.map((reference, index) => (
+              <li key={`${index}-${reference.title}`}>
+                <button
+                  type="button"
+                  className="pp-agent-basis-ref"
+                  onClick={() => setSource({
+                    index: index + 1,
+                    title: reference.title,
+                    source: reference.source,
+                    excerpt: reference.excerpt,
+                    similarity: reference.similarity,
+                  })}
+                >
+                  <b aria-hidden="true">{index + 1}</b>
+                  <span>{reference.title}</span>
+                  <small>{sourceLabel(reference.source)}</small>
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+        {logs.length > 0 && (
+          <div className="pp-agent-basis-log" aria-label="本次调用的工具">
+            {logs.map((log, index) => (
+              <span key={`${log.name}-${index}`} title={log.summary}>{planToolLabels[log.name] ?? log.name} · {log.summary}</span>
+            ))}
+          </div>
+        )}
+        {agent.rationale.length > 0 && <p className="pp-agent-basis-note">{agent.rationale.join(" ")}</p>}
+      </div>
+      <SourceDrawer item={source} onClose={() => setSource(null)} />
+    </details>
+  );
+}
+
 function PlanStatusBanner({ plan, activeVersion, activating, deleting, activate }: {
   plan: PlanDocument;
   activeVersion: number | null;
@@ -1117,7 +1396,7 @@ function PlanStatusBanner({ plan, activeVersion, activating, deleting, activate 
         <strong>{active ? `v${plan.version} 已启用为当前计划` : `v${plan.version} 是建议版本，尚未启用`}</strong>
         <p>
           {active
-            ? "新版本会先作为建议。"
+            ? "生成新版本后自动启用，历史版本可重新核对后启用。"
             : activeVersion !== null
               ? `当前启用 v${activeVersion}；确认后再启用本版。`
               : "确认依据后启用。"}
@@ -1639,6 +1918,7 @@ function GeneratedPlanPanel({ kind, profile, hasStored, planState }: {
               {plan.agent && <span>AI {agentStatusShort[plan.agent.status]}</span>}
               <span>{plan.engineName} · {plan.engineVersion}</span>
             </div>
+            <PlanAgentBasis plan={plan} />
 
             {plan.targets ? (
               <div className="pp-generated-targets">
@@ -1655,7 +1935,7 @@ function GeneratedPlanPanel({ kind, profile, hasStored, planState }: {
             )}
             {plan.goalLine && <p className="pp-generated-goal">{plan.goalLine}</p>}
 
-            {kind === "diet" ? <GeneratedDiet plan={plan} /> : <GeneratedMovement plan={plan} />}
+            {kind === "diet" ? <GeneratedDiet plan={plan} generate={generate} busy={generating || chatting || activating !== null || deleting} /> : <GeneratedMovement plan={plan} />}
 
             {kind === "diet" && adjustment && (
               <DynamicAdjustmentBlock adjustment={adjustment} restoring={restoringAdjustment} restore={restoreAdjustment} />
@@ -1840,9 +2120,8 @@ export function DietPlan({ data, loading, profile, hasStored }: { data?: Dashboa
       <PlanHero kind="diet" data={data} plan={planState.plan} hasStored={hasStored} />
       <GeneratedPlanPanel kind="diet" profile={profile} hasStored={hasStored} planState={planState} />
       {!hasStored && <DietTargets data={data} loading={loading} />}
-      {planState.plan && <ExampleDivider />}
-      <FoodGuide />
-      <DietFlex />
+      {(!hasStored || (!profile.avoid && !profile.dining?.allergies && !profile.dining?.memories.length && profile.diet !== "vegetarian" && !planState.plan?.revisionState?.diet?.extraAvoid)) &&
+        <>{planState.plan && <ExampleDivider />}<FoodGuide /><DietFlex /></>}
       <HonestyPanel generated={Boolean(planState.plan)} hasStored={hasStored} />
     </div>
   );
@@ -2128,8 +2407,11 @@ function SessionDeck({ plan }: { plan: PlanDocument | null }) {
                 transition={{ duration: reduce ? 0 : 0.28, ease }}
               >
                 <div className="pp-session-head">
-                  <div>
-                    <h3>{session.title}<small>{session.subtitle}</small></h3>
+                  <div className="pp-session-head-main">
+                    <div>
+                      <h3>{session.title}<small>{session.subtitle}</small></h3>
+                    </div>
+                    {usingPlan && <SessionTutorialCard items={sessionTutorials(session)} />}
                   </div>
                   <span className="pp-session-time"><Timer size={13} aria-hidden="true" />约 {session.minutes} 分钟</span>
                 </div>

@@ -8,6 +8,7 @@ export type KnowledgePassage = {
   id: string;
   index: number;
   title: string;
+  section: string | null;
   source: string;
   content: string;
   similarity: number;
@@ -30,7 +31,7 @@ export type SearchKnowledgeOptions = {
   fallbackToKeyword?: boolean;
 };
 
-type ChunkRow = { id: string; title: string; source: string; content: string; embedding: unknown };
+type ChunkRow = { id: string; docId: string | null; title: string; section: string | null; source: string; content: string; embedding: unknown };
 
 type IndexedChunk = {
   row: ChunkRow;
@@ -102,7 +103,7 @@ function tokenize(text: string) {
 
 function buildIndex(rows: ChunkRow[]): Index {
   const chunks = rows.map((row) => {
-    const titleTokens = tokenize(row.title);
+    const titleTokens = [...tokenize(row.title), ...tokenize(row.section ?? "")];
     const tokens = [...titleTokens, ...titleTokens, ...tokenize(row.content)];
     const termCounts = new Map<string, number>();
     for (const token of tokens) termCounts.set(token, (termCounts.get(token) ?? 0) + 1);
@@ -153,17 +154,29 @@ async function embedQuery(query: string) {
 async function loadRows(): Promise<ChunkRow[]> {
   return getPrisma().knowledgeChunk.findMany({
     where: { reviewedAt: { not: null } },
-    select: { id: true, title: true, source: true, content: true, embedding: true },
+    select: { id: true, docId: true, title: true, section: true, source: true, content: true, embedding: true },
   });
+}
+
+const INDEX_TTL_MS = 60_000;
+let cachedIndex: { at: number; index: Index; empty: boolean } | null = null;
+
+async function getIndex(): Promise<{ index: Index; empty: boolean }> {
+  if (cachedIndex && Date.now() - cachedIndex.at < INDEX_TTL_MS) return cachedIndex;
+  const rows = await loadRows();
+  cachedIndex = { at: Date.now(), index: buildIndex(rows), empty: rows.length === 0 };
+  return cachedIndex;
 }
 
 export async function getKnowledgeStats(): Promise<KnowledgeStats> {
   const prisma = getPrisma();
-  const [chunks, groups] = await Promise.all([
-    prisma.knowledgeChunk.count({ where: { reviewedAt: { not: null } } }),
-    prisma.knowledgeChunk.groupBy({ by: ["title", "source"], where: { reviewedAt: { not: null } } }),
-  ]);
-  return { chunks, documents: groups.length, titles: groups.map((group) => group.title).sort((a, b) => a.localeCompare(b, "zh-CN")) };
+  const rows = await prisma.knowledgeChunk.findMany({
+    where: { reviewedAt: { not: null } },
+    select: { docId: true, title: true },
+  });
+  const documentKeys = new Set(rows.map((row) => row.docId ?? row.title));
+  const titles = [...new Set(rows.map((row) => row.title))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  return { chunks: rows.length, documents: documentKeys.size, titles };
 }
 
 export async function searchKnowledge(query: string, limit = 6, options: SearchKnowledgeOptions = {}): Promise<KnowledgeSearchResult> {
@@ -172,17 +185,16 @@ export async function searchKnowledge(query: string, limit = 6, options: SearchK
     return { status: "NOT_CONFIGURED", passages: [], strategy: requested, internal: true, note: "内部状态：本轮未做知识库检索。不要向用户提及知识库、检索或配置状态；直接基于通用常识作答，且不要编造来源。" };
   }
 
-  let rows: ChunkRow[];
+  let index: Index;
   try {
-    rows = await loadRows();
+    const loaded = await getIndex();
+    index = loaded.index;
+    if (loaded.empty) {
+      return { status: "NO_MATCH", passages: [], strategy: requested, note: "内部状态：知识库中没有足够相关的审核内容。明确说明无法确认，不要补写来源。" };
+    }
   } catch {
     return { status: "RETRIEVAL_FAILED", passages: [], strategy: requested, note: "知识库暂时不可用；说明检索失败，不要编造内容。" };
   }
-  if (!rows.length) {
-    return { status: "NO_MATCH", passages: [], strategy: requested, note: "内部状态：知识库中没有足够相关的审核内容。明确说明无法确认，不要补写来源。" };
-  }
-
-  const index = buildIndex(rows);
   const queryTerms = [...new Set(tokenize(query))];
   let strategy: RetrievalStrategy = requested;
   let queryVector: number[] | null = options.queryEmbedding?.length ? options.queryEmbedding : null;
@@ -245,7 +257,9 @@ export async function searchKnowledge(query: string, limit = 6, options: SearchK
       const keywordNorm = item.keywordScore / maxKeyword;
       const final = strategy === "keyword"
         ? 0.72 * keywordNorm + 0.18 * item.coverage + (item.phrase ? 0.06 : 0) + (item.titleHit ? 0.04 : 0)
-        : 0.6 * vectorNorm + 0.28 * keywordNorm + 0.12 * item.coverage + (item.phrase ? 0.04 : 0) + (item.titleHit ? 0.02 : 0);
+        : strategy === "vector"
+          ? Math.min(1, Math.max(0, item.vectorScore))
+          : 0.6 * vectorNorm + 0.28 * keywordNorm + 0.12 * item.coverage + (item.phrase ? 0.04 : 0) + (item.titleHit ? 0.02 : 0);
       const accepted = strategy === "vector"
         ? item.vectorScore >= MIN_VECTOR_SIMILARITY
         : strategy === "keyword"
@@ -265,6 +279,7 @@ export async function searchKnowledge(query: string, limit = 6, options: SearchK
     id: item.chunk.row.id,
     index: position + 1,
     title: item.chunk.row.title,
+    section: item.chunk.row.section,
     source: item.chunk.row.source,
     content: item.chunk.row.content,
     similarity: Number(item.final.toFixed(4)),

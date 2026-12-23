@@ -1,4 +1,6 @@
-export const FOOD_DATA_VERSION = "2026-11.2";
+import { marketFoods } from "./market-foods";
+
+export const FOOD_DATA_VERSION = "2026-12.2";
 export const FOOD_DATA_SOURCE = "USDA FoodData Central 与《中国食物成分表》参考值";
 
 export type FoodCategory = "staple" | "protein" | "vegetable" | "fruit" | "dairy" | "fat" | "drink" | "dish";
@@ -35,13 +37,13 @@ export const FOOD_REFERENCE: readonly FoodReference[] = [
   { id: "sweet-potato", name: "红薯", aliases: ["地瓜", "烤红薯", "蒸红薯"], category: "staple", per100: { kcal: 90, proteinG: 2, carbsG: 21, fatG: 0.2 }, portionGrams: 150, portionLabel: "一个中等大小约 150g", source },
   { id: "corn", name: "玉米", aliases: ["甜玉米", "煮玉米", "玉米棒"], category: "staple", per100: { kcal: 96, proteinG: 3.4, carbsG: 21, fatG: 1.5 }, portionGrams: 150, portionLabel: "一根约 150g", source },
   { id: "potato", name: "土豆", aliases: ["马铃薯", "蒸土豆", "煮土豆"], category: "staple", per100: { kcal: 87, proteinG: 1.9, carbsG: 20, fatG: 0.1 }, portionGrams: 150, portionLabel: "一个中等大小约 150g", source },
-  { id: "chicken-breast", name: "鸡胸肉", aliases: ["鸡胸", "煎鸡胸", "水煮鸡胸", "清蒸鸡胸"], category: "protein", per100: { kcal: 165, proteinG: 31, carbsG: 0, fatG: 3.6 }, portionGrams: 120, portionLabel: "一块约 120g", source, note: "熟重参考值" },
+  { id: "chicken-breast", name: "鸡胸肉", aliases: ["鸡胸", "煎鸡胸", "水煮鸡胸", "清蒸鸡胸", "鸡脯肉", "鸡肉"], category: "protein", per100: { kcal: 165, proteinG: 31, carbsG: 0, fatG: 3.6 }, portionGrams: 120, portionLabel: "一块约 120g", source, note: "未注明部位的鸡肉暂按鸡胸肉熟重估算" },
   { id: "chicken-thigh", name: "鸡腿肉", aliases: ["去皮鸡腿", "鸡腿", "煎鸡腿"], category: "protein", per100: { kcal: 209, proteinG: 26, carbsG: 0, fatG: 10.9 }, portionGrams: 120, portionLabel: "一份约 120g", source, note: "去皮熟重参考值" },
   { id: "egg", name: "鸡蛋", aliases: ["水煮蛋", "煮鸡蛋", "蒸蛋", "鸡子"], category: "protein", per100: { kcal: 143, proteinG: 12.6, carbsG: 0.7, fatG: 9.5 }, portionGrams: 50, portionLabel: "一个约 50g", source },
   { id: "salmon", name: "三文鱼", aliases: ["鲑鱼", "烤三文鱼", "煎三文鱼"], category: "protein", per100: { kcal: 206, proteinG: 22, carbsG: 0, fatG: 12 }, portionGrams: 120, portionLabel: "一份约 120g", source },
   { id: "shrimp", name: "虾仁", aliases: ["虾", "白灼虾", "清炒虾仁"], category: "protein", per100: { kcal: 99, proteinG: 24, carbsG: 0.2, fatG: 0.3 }, portionGrams: 100, portionLabel: "一份约 100g", source },
   { id: "lean-beef", name: "瘦牛肉", aliases: ["牛肉", "牛里脊", "酱牛肉"], category: "protein", per100: { kcal: 217, proteinG: 26, carbsG: 0, fatG: 12 }, portionGrams: 100, portionLabel: "一份约 100g", source },
-  { id: "pork-tenderloin", name: "猪里脊", aliases: ["里脊肉", "瘦猪肉", "猪瘦肉"], category: "protein", per100: { kcal: 143, proteinG: 26, carbsG: 0, fatG: 3.5 }, portionGrams: 100, portionLabel: "一份约 100g", source },
+  { id: "pork-tenderloin", name: "猪里脊", aliases: ["里脊肉", "瘦猪肉", "猪瘦肉", "精瘦肉", "猪肉", "猪肉丝", "瘦肉"], category: "protein", per100: { kcal: 143, proteinG: 26, carbsG: 0, fatG: 3.5 }, portionGrams: 100, portionLabel: "一份约 100g", source, note: "未注明部位的猪肉暂按精瘦肉估算" },
   { id: "tofu", name: "豆腐", aliases: ["北豆腐", "老豆腐", "嫩豆腐", "南豆腐"], category: "protein", per100: { kcal: 90, proteinG: 9, carbsG: 3, fatG: 5 }, portionGrams: 150, portionLabel: "半盒约 150g", source },
   { id: "plain-yogurt", name: "无糖酸奶", aliases: ["原味酸奶", "酸奶"], category: "dairy", per100: { kcal: 63, proteinG: 5.3, carbsG: 7, fatG: 1.6 }, portionGrams: 150, portionLabel: "一杯约 150g", source, note: "按无添加糖原味酸奶参考" },
   { id: "greek-yogurt", name: "希腊酸奶", aliases: ["浓缩酸奶", "高蛋白酸奶"], category: "dairy", per100: { kcal: 59, proteinG: 10, carbsG: 3.6, fatG: 0.4 }, portionGrams: 150, portionLabel: "一杯约 150g", source },
@@ -78,6 +80,12 @@ export const FOOD_REFERENCE: readonly FoodReference[] = [
   { id: "latte", name: "拿铁", aliases: ["拿铁咖啡", "咖啡拿铁"], category: "drink", per100: { kcal: 55, proteinG: 3, carbsG: 5, fatG: 2.5 }, portionGrams: 300, portionLabel: "一杯约 300ml", source, note: "按全脂奶、无糖参考" },
   { id: "americano", name: "美式咖啡", aliases: ["黑咖啡", "冰美式", "热美式"], category: "drink", per100: { kcal: 2, proteinG: 0.1, carbsG: 0, fatG: 0 }, portionGrams: 300, portionLabel: "一杯约 300ml", source },
   { id: "protein-powder", name: "蛋白粉", aliases: ["乳清蛋白", "蛋白粉冲剂"], category: "protein", per100: { kcal: 400, proteinG: 80, carbsG: 8, fatG: 6 }, portionGrams: 30, portionLabel: "一勺约 30g", source, note: "按常见乳清蛋白粉参考" },
+  ...marketFoods.filter(f => !["rice-noodle", "avocado", "blueberry", "lettuce"].includes(f.id)).map((f): FoodReference => ({
+    id: f.id, name: f.name, aliases: [...f.aliases],
+    category: ({ main: "protein", grain: "staple", veg: "vegetable", fruit: "fruit", nut: "fat" } as const)[f.role],
+    per100: f.per100, portionGrams: f.grams, portionLabel: "一份约 " + f.grams + "g", source,
+    note: f.preparation || undefined,
+  })),
 ];
 
 const CLEAN_PATTERN = /[\s\u3000[\]，,。.、/\\·・\-—_]/g;

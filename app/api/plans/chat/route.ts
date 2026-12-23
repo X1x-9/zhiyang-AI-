@@ -67,6 +67,9 @@ export async function POST(request: Request) {
       );
     }
 
+    if (currentPlan.diet.notice) {
+      return NextResponse.json({ error: "STALE_DIET", message: currentPlan.diet.notice }, { status: 409 });
+    }
     const outcome = await runPlanChat({
       profile,
       plan: currentPlan,
@@ -88,7 +91,7 @@ export async function POST(request: Request) {
     });
     const nextState = await getPlanState(identity);
     return NextResponse.json(
-      { ...nextState, reply: outcome.reply, applied: true, generatedVersion: result.plan.version },
+      { ...nextState, reply: result.plan.revision?.summary || outcome.reply, applied: true, generatedVersion: result.plan.version },
       { status: 201 },
     );
   } catch (error) {

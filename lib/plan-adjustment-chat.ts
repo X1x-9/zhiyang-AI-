@@ -3,6 +3,9 @@ import { generateText, stepCountIs, tool } from "ai";
 import { z } from "zod";
 import { getModel } from "./ai-tools";
 import type { AdjustmentMeal, DynamicPlanAdjustment } from "./plan-adjustment";
+import type { PlanDocument } from "./plan-engine";
+import { allowedSwaps, conflictInText, adjustmentProblem } from "./menu-checks";
+import { mentionedFoods, matchesSpecificFood } from "./food-rules";
 import type { SpaceProfile } from "./space";
 
 export type AdjustmentChatTurn = {
@@ -11,6 +14,7 @@ export type AdjustmentChatTurn = {
 };
 
 export type AdjustmentChatInput = {
+  plan: PlanDocument;
   profile: SpaceProfile | null;
   base: DynamicPlanAdjustment;
   current: DynamicPlanAdjustment | null;
@@ -50,6 +54,7 @@ export type AdjustmentMealPatch = z.infer<typeof mealPatchSchema>;
 const systemPrompt = [
   "你是智养 AI 的饮食计划搭子。用户正在看你给出的「今天剩余 + 明天」轻调整建议，会向你提问，也可能让你按口味改建议。",
   "只依据提供的用户资料、当前建议和对话回答；资料里没有的数据不要编造。",
+  "餐次替换只能选择同一餐 allowedReplacements 里的原始标题，不要自由编写配料。没有合适组合时保持原样。",
   "用户明确要求改某一餐时，调用 reviseAdjustmentMeals 一次；只改用户点到的餐次，其余保持不变。只写 title/detail/swap/change，不改餐次数量、顺序和时间。",
   "改写要保留蛋白质、蔬菜和主食的结构与这一餐的定位；不能删餐，不能跳过正餐，也不能靠少吃来补偿今天。",
   "涉及断食、跳餐、催吐、泻药、极端低热量、诊断、治疗或用药时，不调用工具，只做简短的安全提醒并建议咨询专业人士。",
@@ -164,6 +169,7 @@ export function normalizeAdjustmentAgainstBase(
 function applyChatEdits(
   current: DynamicPlanAdjustment,
   base: DynamicPlanAdjustment,
+  plan: PlanDocument,
   changes: AdjustmentMealPatch[],
 ): { ok: true; suggestion: DynamicPlanAdjustment } | { ok: false; reason: string } {
   const next = structuredClone(current);
@@ -177,25 +183,27 @@ function applyChatEdits(
     seen.add(key);
     const target = lists[patch.list][patch.index];
     if (!target) return { ok: false, reason: "餐次序号超出了当前建议范围。" };
-    let touched = false;
-    for (const field of ["title", "detail", "swap", "change"] as const) {
-      const value = patch[field];
-      if (value === undefined) continue;
-      if (!mealTextOk(value)) {
-        return { ok: false, reason: "餐次文字里不能有具体热量、链接、医疗结论或删餐安排。" };
-      }
-      if (target[field] !== value) {
-        target[field] = value;
-        touched = true;
-      }
+    const text = [patch.title, patch.detail, patch.swap, patch.change].filter(Boolean).join(" ");
+    if (!mealTextOk(text) || conflictInText(plan, text)) {
+      return { ok: false, reason: "这次换餐与饮食条件冲突，建议未更改。" };
     }
-    if (touched) touchedCount += 1;
+    const ingredients = mentionedFoods(patch.title || patch.detail || "");
+    const choice = allowedSwaps(plan, target.label, ingredients).find(m => m.title !== target.title && matchesSpecificFood(patch.title ?? "", m.title));
+    if (!choice || !ingredients.length) {
+      return { ok: false, reason: "没有符合当前预算和忌口的替换组合，可到饮食计划重新选餐。" };
+    }
+    target.title = choice.title;
+    target.detail = choice.detail;
+    target.swap = choice.swap;
+    target.change = "按要求换餐";
+    touchedCount++;
   }
 
   if (touchedCount === 0) return { ok: false, reason: "没有产生实际改动。" };
   const suggestion = normalizeAdjustmentAgainstBase(next, base);
   if (!suggestion) return { ok: false, reason: "改动和当前建议的餐次结构对不上，请换个说法。" };
-  return { ok: true, suggestion };
+  const problem = adjustmentProblem(plan, suggestion);
+  return problem ? { ok: false, reason: problem } : { ok: true, suggestion };
 }
 
 function contextFor(input: AdjustmentChatInput) {
@@ -221,6 +229,10 @@ function contextFor(input: AdjustmentChatInput) {
           weightKg: input.profile.weightKg,
         }
       : null,
+    constraints: input.plan.diet.decision?.constraints,
+    allowedReplacements: input.plan.diet.meals.map(m => ({
+      label: m.label, choices: allowedSwaps(input.plan, m.label, []).map(x => x.title),
+    })),
     suggestion: {
       title: current.title,
       summary: current.summary,
@@ -273,7 +285,7 @@ async function askAdjustmentModel(input: AdjustmentChatInput): Promise<Adjustmen
         if (revised) {
           return { accepted: true, note: "本轮已经改过一次，忽略重复调用。" };
         }
-        const outcome = applyChatEdits(input.current ?? input.base, input.base, raw.changes);
+        const outcome = applyChatEdits(input.current ?? input.base, input.base, input.plan, raw.changes);
         if (!outcome.ok) return { accepted: false, reason: outcome.reason };
         revised = outcome.suggestion;
         return { accepted: true, note: "建议已更新；请在回复里简短说明改了什么。" };
@@ -293,7 +305,8 @@ async function askAdjustmentModel(input: AdjustmentChatInput): Promise<Adjustmen
 
   return {
     status: "OK",
-    reply: finalReply(result.text, Boolean(revised)),
+    reply: revised ? "已换成通过食材和预算检查的组合，请核对后再确认。" :
+      conflictInText(input.plan, result.text) ? "这次没有可核实的替换方案，请保留原搭配。" : finalReply(result.text, false),
     suggestion: revised,
   };
 }
@@ -311,6 +324,18 @@ export async function runAdjustmentChat(input: AdjustmentChatInput): Promise<Adj
     };
   }
 
+  if (/过敏|不耐受/.test(lastUser)) {
+    return { status: "OK", reply: "请先在我的空间确认过敏原，再重新生成计划。暂不调整。", suggestion: null };
+  }
+  const swap = lastUser.match(/^(今天|明天)?(早餐|午餐|晚餐|加餐)(?:想|请|帮我)?(?:换成|改成|换为|改为|换个|换|吃)([^，。！？?]{1,25})[。！]?$/);
+  if (swap) {
+    const list = swap[1] === "明天" ? "tomorrow" : "today";
+    const current = input.current ?? input.base;
+    const index = (list === "today" ? current.remainingToday : current.nextDayMeals).findIndex(m => m.label === swap[2]);
+    const result = applyChatEdits(current, input.base, input.plan, [{ list, index, title: swap[3] }]);
+    if (!result.ok) return { status: "OK", reply: result.reason, suggestion: null };
+    return { status: "OK", reply: "已按你的要求替换" + swap[2] + "，核对后再确认。", suggestion: result.suggestion };
+  }
   if (!process.env.OPENAI_API_KEY) {
     return {
       status: "OK",

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { IdentityError, resolveIdentity } from "@/lib/identity";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
-import { activatePlanVersion, getPlanState, PlanStorageError } from "@/lib/plan-store";
+import { activatePlanVersion, getPlanState, PlanRevisionError, PlanStorageError } from "@/lib/plan-store";
 
 const bodySchema = z.object({
   version: z.number().int().positive().max(100_000),
@@ -38,6 +38,9 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof IdentityError) {
       return NextResponse.json({ error: "DATABASE_UNAVAILABLE", message: "数据服务暂时不可用，请稍后重试。" }, { status: 503 });
+    }
+    if (error instanceof PlanRevisionError) {
+      return NextResponse.json({ error: "PLAN_CONSTRAINT_CONFLICT", message: error.message }, { status: 409 });
     }
     if (error instanceof PlanStorageError) {
       return NextResponse.json({ error: "PLAN_STORAGE_UNAVAILABLE", message: "计划暂时无法启用，请稍后重试。" }, { status: 503 });

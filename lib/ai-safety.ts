@@ -21,6 +21,7 @@ const EMERGENCY_RULES: SafetyRule[] = [
 ];
 
 const CAUTION_RULES: SafetyRule[] = [
+  { id: "extreme_diet", pattern: /(?:[一二三四五六七两1-7]|几)(?:天|周)(?:之内|内)?(?:要|想)?(?:减|瘦|掉)(?:掉|重)?[十百5-9\d]{1,3}(?:斤|公斤|kg)|(?:几|[一二三四五六七两\d]+)天(?:不吃饭|不进食|只喝水)|绝食|断食减肥/i },
   { id: "pregnancy", pattern: /怀孕|妊娠|孕期|备孕|哺乳|产妇/ },
   { id: "chronic_disease", pattern: /糖尿病|高血压|高血糖|高血脂|痛风|肾病|肾脏|心脏病|冠心病|脂肪肝|甲亢|甲减|多囊|慢性病|慢病/ },
   { id: "medical_treatment", pattern: /处方|用药|吃药|服药|药物|剂量|停药|诊断|治疗|手术|化疗|透析|检查报告|化验单/ },
@@ -33,10 +34,13 @@ const NEGATION = /(?:没有|没|无|不|未|否认|并非|不是)[^，。；！�
 function matchedRules(text: string, rules: SafetyRule[]) {
   const reasons: string[] = [];
   for (const rule of rules) {
-    const match = rule.pattern.exec(text);
-    if (!match) continue;
-    const negated = isNegated(text, match.index);
-    if (!negated) reasons.push(rule.id);
+    // A previous denial must not hide a later positive occurrence in the same message.
+    const pattern = new RegExp(rule.pattern.source, rule.pattern.flags + "g");
+    for (const match of text.matchAll(pattern)) {
+      if (isNegated(text, match.index)) continue;
+      reasons.push(rule.id);
+      break;
+    }
   }
   return reasons;
 }
@@ -115,7 +119,7 @@ export function guardAssistantOutput(text: string): OutputGuardResult {
     const hits = OUTPUT_GUARD_RULES.filter((rule) => rule.pattern.test(sentence));
     if (!hits.length) return sentence;
     for (const hit of hits) flagged.add(hit.id);
-    const category = OUTPUT_GUARD_ORDER.find((id) => flagged.has(id)) ?? hits[0].id;
+    const category = OUTPUT_GUARD_ORDER.find((id) => hits.some(hit => hit.id === id)) ?? hits[0].id;
     const replacement = OUTPUT_GUARD_RULES.find((rule) => rule.id === category)?.replacement ?? hits[0].replacement;
     const prefix = sentence.match(/^(\s*(?:\d+[.、]|[·•-])\s*)/)?.[1] ?? "";
     return `${prefix}${replacement}${sentence.endsWith("\n") ? "\n" : ""}`;

@@ -8,16 +8,21 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "test:planning": "node --import ./scripts/planning-loader.mjs --test scripts/planning.test.mjs",
+    "prices:refresh": "node --import ./scripts/planning-loader.mjs scripts/refresh-prices.mjs",
+    "prices:crawl": "node --import ./scripts/planning-loader.mjs scripts/price-crawler.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:check": "node scripts/check-db.mjs",
     "db:setup": "node scripts/db-setup.mjs",
     "model:check": "node scripts/check-model.mjs",
     "rag:ingest": "node scripts/ingest-knowledge.mjs",
-    "rag:eval": "node scripts/rag-eval.mjs"
+    "rag:eval": "node scripts/rag-eval.mjs",
+    "rag:gen-eval": "node scripts/rag-gen-eval.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.107",
+    "@e965/xlsx": "0.20.3",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "@prisma/adapter-mariadb": "^7.10.1",

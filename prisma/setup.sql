@@ -112,14 +112,17 @@ CREATE TABLE IF NOT EXISTS `WorkoutRecord` (
 
 CREATE TABLE IF NOT EXISTS `KnowledgeChunk` (
   `id` VARCHAR(191) NOT NULL,
+  `docId` VARCHAR(64) NULL,
   `title` VARCHAR(191) NOT NULL,
+  `section` VARCHAR(191) NULL,
   `source` VARCHAR(512) NOT NULL,
   `content` LONGTEXT NOT NULL,
   `embedding` JSON NULL,
   `reviewedAt` DATETIME(3) NULL,
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
-  INDEX `KnowledgeChunk_source_idx` (`source`)
+  INDEX `KnowledgeChunk_source_idx` (`source`),
+  INDEX `KnowledgeChunk_docId_idx` (`docId`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 ALTER TABLE `HealthProfile`
@@ -149,3 +152,63 @@ ALTER TABLE `WeightRecord`
 ALTER TABLE `WorkoutRecord`
   ADD CONSTRAINT `WorkoutRecord_profileId_fkey`
   FOREIGN KEY (`profileId`) REFERENCES `HealthProfile`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+CREATE TABLE IF NOT EXISTS `PriceSource` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `key` VARCHAR(20) NOT NULL,
+  `area` VARCHAR(40) NOT NULL,
+  `authority` VARCHAR(120) NOT NULL,
+  `cadence` VARCHAR(10) NOT NULL DEFAULT 'weekly',
+  `enabled` BOOLEAN NOT NULL DEFAULT true,
+  `lastCheckedAt` DATETIME(3) NULL,
+  `lastSuccessAt` DATETIME(3) NULL,
+  `lastExpiryCheckAt` DATETIME(3) NULL,
+  `nextAttemptAt` DATETIME(3) NULL,
+  `consecutiveFailures` INT NOT NULL DEFAULT 0,
+  `lastStatus` VARCHAR(20) NULL,
+  `lastError` VARCHAR(500) NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE INDEX `PriceSource_key_key` (`key`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `FoodPriceHistory` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `sourceKey` VARCHAR(20) NOT NULL,
+  `kind` VARCHAR(12) NOT NULL DEFAULT 'market',
+  `itemId` VARCHAR(40) NOT NULL,
+  `price` DOUBLE NOT NULL,
+  `unit` VARCHAR(24) NOT NULL,
+  `date` DATE NOT NULL,
+  `period` VARCHAR(30) NULL,
+  `sourceName` VARCHAR(120) NOT NULL,
+  `url` VARCHAR(600) NOT NULL,
+  `flagged` BOOLEAN NOT NULL DEFAULT false,
+  `flagReason` VARCHAR(200) NULL,
+  `crawledAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE INDEX `FoodPriceHistory_sourceKey_kind_itemId_date_key` (`sourceKey`, `kind`, `itemId`, `date`),
+  INDEX `FoodPriceHistory_sourceKey_date_idx` (`sourceKey`, `date`),
+  INDEX `FoodPriceHistory_itemId_date_idx` (`itemId`, `date`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `PriceCrawlLog` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `sourceKey` VARCHAR(20) NOT NULL,
+  `startedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `durationMs` INT NOT NULL DEFAULT 0,
+  `status` VARCHAR(20) NOT NULL,
+  `items` INT NOT NULL DEFAULT 0,
+  `message` VARCHAR(500) NULL,
+  PRIMARY KEY (`id`),
+  INDEX `PriceCrawlLog_sourceKey_startedAt_idx` (`sourceKey`, `startedAt`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+ALTER TABLE `FoodPriceHistory`
+  ADD CONSTRAINT `FoodPriceHistory_sourceKey_fkey`
+  FOREIGN KEY (`sourceKey`) REFERENCES `PriceSource`(`key`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE `PriceCrawlLog`
+  ADD CONSTRAINT `PriceCrawlLog_sourceKey_fkey`
+  FOREIGN KEY (`sourceKey`) REFERENCES `PriceSource`(`key`) ON DELETE CASCADE ON UPDATE CASCADE;

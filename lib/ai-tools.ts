@@ -4,6 +4,7 @@ import { z } from "zod";
 import { assessHealthSafety } from "./ai-safety";
 import { searchKnowledge, type KnowledgePassage } from "./rag";
 import { getWeatherForecast as fetchWeatherForecast } from "./weather";
+import { findAffordableAlternatives, getFoodPriceTrend, getRegionalFoodPrices, optimizeMealBudget } from "./price-tools";
 
 type HealthToolOptions = {
   onKnowledge?: (passages: KnowledgePassage[]) => void;
@@ -50,6 +51,29 @@ function createHealthToolSet({ onKnowledge }: HealthToolOptions = {}) {
         if (!result.ok) return { status: "UNAVAILABLE", message: result.note };
         return result;
       },
+    }),
+    getRegionalFoodPrices: tool({
+      description: "查询用户所在城市或省份最新一期公开的食材零售参考价，可按食材名筛选；未接入或未覆盖时如实返回，不得编造。价格是公示参考价，不是实时售价。",
+      inputSchema: z.object({ city: z.string().trim().min(2).max(30), items: z.array(z.string().trim().min(1).max(30)).max(30).optional() }),
+      execute: async ({ city, items }) => getRegionalFoodPrices(city, items),
+    }),
+    getFoodPriceTrend: tool({
+      description: "查询某食材在用户所在地区的历史公开价格变化；至少需要两期记录，数据不足或没有记录时如实说明，不得推测趋势。",
+      inputSchema: z.object({ city: z.string().trim().min(2).max(30), item: z.string().trim().min(1).max(30), days: z.number().int().min(7).max(90).optional() }),
+      execute: async ({ city, item, days }) => getFoodPriceTrend(city, item, days ?? 30),
+    }),
+    findAffordableAlternatives: tool({
+      description: "在同类食材中按每 100 克蛋白质的估算成本寻找更便宜的替代（优先地区公示价，未覆盖用内置参考价）；属于估算参考。",
+      inputSchema: z.object({ city: z.string().trim().min(2).max(30), item: z.string().trim().min(1).max(30), limit: z.number().int().min(1).max(8).optional() }),
+      execute: async ({ city, item, limit }) => findAffordableAlternatives(city, item, limit ?? 4),
+    }),
+    optimizeMealBudget: tool({
+      description: "比较若干餐食组合或方案的每日费用与营养数字（是否在预算内、最便宜、蛋白性价比）；只做算术比较，不修改计划。",
+      inputSchema: z.object({
+        options: z.array(z.object({ name: z.string().trim().min(1).max(60), cost: z.number().min(0).max(100000).nullable(), kcal: z.number().min(0).max(20000).nullable().optional(), proteinG: z.number().min(0).max(2000).nullable().optional() })).min(1).max(20),
+        budget: z.number().min(0).max(100000).nullable().optional(),
+      }),
+      execute: async ({ options, budget }) => optimizeMealBudget({ options, budget: budget ?? null }),
     }),
   };
 }

@@ -1,18 +1,11 @@
 import { Prisma } from "@prisma/client";
 import type { Identity } from "./identity";
-import { clearDemoProfile, readDemoProfile, writeDemoProfile } from "./demo-session";
+import { clearDemoProfile, writeDemoProfile } from "./demo-session";
 import { clearDemoPlanMemory } from "./plan-store";
 import { getPrisma } from "./prisma";
-import { goalLabels, goalText, normalizeSpaceProfile, type SpaceProfile } from "./space";
+import { goalLabels, goalText, type SpaceProfile } from "./space";
 
-export async function loadProfile(identity: Identity): Promise<SpaceProfile | null> {
-  if (identity.kind === "demo") return readDemoProfile(identity.sessionId);
-  const row = await getPrisma().healthProfile.findUnique({
-    where: { userId: identity.userId },
-    select: { data: true },
-  });
-  return row?.data ? normalizeSpaceProfile(row.data) : null;
-}
+export { loadProfile } from "./profile-read";
 
 export async function saveProfile(identity: Identity, profile: SpaceProfile): Promise<SpaceProfile> {
   if (identity.kind === "demo") return writeDemoProfile(identity.sessionId, profile);

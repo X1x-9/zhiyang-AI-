@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowLeft, CircleAlert, Loader2, LockKeyhole, Mail } from "lucide-react";
+import { ArrowLeft, CircleAlert, Loader2, LockKeyhole, Mail, Sparkles } from "lucide-react";
 import { signIn } from "next-auth/react";
 
 type Mode = "login" | "register";
@@ -16,6 +16,7 @@ export function AuthScreen({ onAuthenticated, onHome }: AuthScreenProps) {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [pending, setPending] = React.useState(false);
+  const [demoPending, setDemoPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   function switchMode(next: Mode) {
@@ -59,6 +60,21 @@ export function AuthScreen({ onAuthenticated, onHome }: AuthScreenProps) {
       setError(err instanceof Error ? err.message : "操作失败，请稍后重试。");
     } finally {
       setPending(false);
+    }
+  }
+
+  async function startDemo() {
+    if (pending || demoPending) return;
+    setError(null);
+    setDemoPending(true);
+    try {
+      const response = await fetch("/api/demo-session", { method: "POST" });
+      if (!response.ok) throw new Error("演示沙盒暂时不可用，请稍后再试。");
+      onAuthenticated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "演示沙盒暂时不可用，请稍后再试。");
+    } finally {
+      setDemoPending(false);
     }
   }
 
@@ -113,6 +129,15 @@ export function AuthScreen({ onAuthenticated, onHome }: AuthScreenProps) {
             {pending ? <><Loader2 size={16} className="auth-spin" aria-hidden="true" />{mode === "register" ? "正在注册…" : "正在登录…"}</> : mode === "register" ? "注册并登录" : "登录"}
           </button>
         </form>
+
+        <div className="auth-demo">
+          <span className="auth-demo-or"><i />或<i /></span>
+          <button type="button" className="auth-demo-btn" onClick={() => void startDemo()} disabled={pending || demoPending}>
+            {demoPending ? <Loader2 size={15} className="auth-spin" aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
+            {demoPending ? "正在进入演示…" : "免登录体验"}
+          </button>
+          <p>演示沙盒只使用示例数据，按浏览器隔离，不写入账户。</p>
+        </div>
 
         <div className="auth-foot">
           <button type="button" className="auth-home" onClick={onHome}><ArrowLeft size={13} aria-hidden="true" />返回首页</button>

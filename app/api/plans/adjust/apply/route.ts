@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { IdentityError, resolveIdentity } from "@/lib/identity";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
+import { adjustmentProblem } from "@/lib/menu-checks";
 import { evaluatePlanAdjustment } from "@/lib/plan-adjustment";
 import { normalizeAdjustmentAgainstBase, verifyAdjustmentSignature } from "@/lib/plan-adjustment-chat";
 import { AdjustmentStorageError, loadConfirmedMealsToday, saveAdjustment } from "@/lib/plan-adjustment-store";
@@ -33,12 +34,12 @@ export async function POST(request: Request) {
     }
 
     const state = await getPlanState(identity);
-    if (!state.plan) {
+    if (!state.activePlan) {
       return NextResponse.json({ error: "PLAN_REQUIRED", message: "先生成计划，才能做动态调整。" }, { status: 409 });
     }
 
     const meals = await loadConfirmedMealsToday(identity);
-    const evaluation = evaluatePlanAdjustment(state.plan, meals);
+    const evaluation = evaluatePlanAdjustment(state.activePlan, meals);
     if (evaluation.status === "NONE") {
       return NextResponse.json({ status: "NONE", reason: evaluation.reason });
     }
@@ -59,6 +60,8 @@ export async function POST(request: Request) {
       adjustmentToSave = normalized;
     }
 
+    const problem = adjustmentProblem(state.activePlan, adjustmentToSave);
+    if (problem) return NextResponse.json({ error: "CONSTRAINT_CONFLICT", message: problem }, { status: 409 });
     const adjustment = await saveAdjustment(identity, adjustmentToSave);
     return NextResponse.json({ status: "APPLIED", adjustment });
   } catch (error) {

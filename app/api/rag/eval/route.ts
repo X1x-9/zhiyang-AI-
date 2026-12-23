@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { embed } from "ai";
+import { embedMany } from "ai";
 import { NextResponse } from "next/server";
 import { getEmbeddingModel } from "@/lib/ai-tools";
 import { sanitizeError } from "@/lib/ai-logger";
@@ -10,12 +10,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-type EvalCase = { id: string; query: string; expectTitle?: string };
+type EvalCase = { id: string; query: string; expectTitle?: string; expectTitles?: string[] };
 type EvalFile = { version?: number; description?: string; queries: EvalCase[] };
 type CaseResult = {
   id: string;
   query: string;
   expectTitle?: string;
+  expectTitles?: string[];
   strategies: Record<RetrievalStrategy, {
     status: string;
     latencyMs: number;
@@ -25,6 +26,7 @@ type CaseResult = {
 
 const STRATEGIES: RetrievalStrategy[] = ["hybrid", "vector", "keyword"];
 const TOP_K = 5;
+const EMBED_BATCH = 10;
 
 function isEnabled() {
   return process.env.NODE_ENV !== "production" || process.env.RAG_EVAL_ENABLED === "true";
@@ -42,8 +44,16 @@ async function loadCases() {
     if (item.expectTitle !== undefined && typeof item.expectTitle !== "string") {
       throw new Error(`评测集第 ${index + 1} 条的 expectTitle 无效。`);
     }
+    if (item.expectTitles !== undefined && (!Array.isArray(item.expectTitles) || !item.expectTitles.every((title) => typeof title === "string" && title.trim()))) {
+      throw new Error(`评测集第 ${index + 1} 条的 expectTitles 无效。`);
+    }
   }
   return data.queries;
+}
+
+function expectedTitles(item: EvalCase) {
+  if (item.expectTitles?.length) return item.expectTitles;
+  return item.expectTitle ? [item.expectTitle] : [];
 }
 
 function rate(value: number) {
@@ -58,8 +68,8 @@ export async function GET() {
     return NextResponse.json({
       dataset: {
         total: cases.length,
-        positives: cases.filter((item) => item.expectTitle).length,
-        negatives: cases.filter((item) => !item.expectTitle).length,
+        positives: cases.filter((item) => expectedTitles(item).length).length,
+        negatives: cases.filter((item) => !expectedTitles(item).length).length,
       },
       corpus,
       note: "POST 到本路由运行评测；仅开发环境或 RAG_EVAL_ENABLED=true 时可用。",
@@ -76,16 +86,25 @@ export async function POST() {
   try {
     const cases = await loadCases();
     const corpus = await getKnowledgeStats();
-    const positives = cases.filter((item): item is EvalCase & { expectTitle: string } => Boolean(item.expectTitle));
-    const negatives = cases.filter((item) => !item.expectTitle);
-    const missingTitles = [...new Set(positives.map((item) => item.expectTitle))].filter((title) => !corpus.titles.includes(title));
+    const positives = cases.filter((item) => expectedTitles(item).length);
+    const negatives = cases.filter((item) => !expectedTitles(item).length);
+    const missingTitles = [...new Set(positives.flatMap(expectedTitles))].filter((title) => !corpus.titles.includes(title));
     if (missingTitles.length) {
       return NextResponse.json({ error: "EVAL_TITLES_MISSING", missingTitles }, { status: 500 });
     }
 
+    const model = getEmbeddingModel();
+    const embeddings: number[][] = [];
+    for (let index = 0; index < cases.length; index += EMBED_BATCH) {
+      const batch = cases.slice(index, index + EMBED_BATCH);
+      const { embeddings: vectors } = await embedMany({ model, values: batch.map((item) => item.query) });
+      if (vectors.length !== batch.length) throw new Error(`向量数量异常：期望 ${batch.length}，实际 ${vectors.length}。`);
+      embeddings.push(...vectors);
+    }
+
     const results: Record<string, CaseResult> = {};
-    for (const item of cases) {
-      const { embedding } = await embed({ model: getEmbeddingModel(), value: item.query });
+    for (const [index, item] of cases.entries()) {
+      const embedding = embeddings[index];
       const strategies = {} as CaseResult["strategies"];
       for (const strategy of STRATEGIES) {
         const started = performance.now();
@@ -100,7 +119,7 @@ export async function POST() {
           top: result.passages.slice(0, TOP_K).map((passage) => ({ title: passage.title, similarity: passage.similarity })),
         };
       }
-      results[item.id] = { id: item.id, query: item.query, expectTitle: item.expectTitle, strategies };
+      results[item.id] = { id: item.id, query: item.query, expectTitle: item.expectTitle, expectTitles: item.expectTitles, strategies };
     }
 
     const metrics = Object.fromEntries(STRATEGIES.map((strategy) => {
@@ -112,11 +131,12 @@ export async function POST() {
       for (const item of cases) {
         const result = results[item.id].strategies[strategy];
         latencyTotal += result.latencyMs;
-        if (!item.expectTitle) {
+        if (!expectedTitles(item).length) {
           if (result.status === "NO_MATCH") negativePass += 1;
           continue;
         }
-        const rank = result.top.findIndex((entry) => entry.title === item.expectTitle) + 1;
+        const expected = new Set(expectedTitles(item));
+        const rank = result.top.findIndex((entry) => expected.has(entry.title)) + 1;
         if (rank >= 1 && rank <= 3) hitAt3 += 1;
         if (rank >= 1 && rank <= 5) hitAt5 += 1;
         if (rank >= 1) reciprocalRank += 1 / rank;
@@ -138,16 +158,17 @@ export async function POST() {
 
     const misses = positives.flatMap((item) => {
       const strategies = results[item.id].strategies;
-      const rank = strategies.hybrid.top.findIndex((entry) => entry.title === item.expectTitle) + 1;
+      const expected = new Set(expectedTitles(item));
+      const rank = strategies.hybrid.top.findIndex((entry) => expected.has(entry.title)) + 1;
       if (rank >= 1 && rank <= 3) return [];
       return [{
         id: item.id,
         query: item.query,
-        expectTitle: item.expectTitle,
+        expectTitle: item.expectTitle ?? item.expectTitles?.[0],
         hybridRank: rank || null,
         hybridTop: strategies.hybrid.top.map((entry) => entry.title),
-        vectorRank: strategies.vector.top.findIndex((entry) => entry.title === item.expectTitle) + 1 || null,
-        keywordRank: strategies.keyword.top.findIndex((entry) => entry.title === item.expectTitle) + 1 || null,
+        vectorRank: strategies.vector.top.findIndex((entry) => expected.has(entry.title)) + 1 || null,
+        keywordRank: strategies.keyword.top.findIndex((entry) => expected.has(entry.title)) + 1 || null,
       }];
     });
 

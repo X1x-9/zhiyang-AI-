@@ -21,12 +21,12 @@ export async function POST(request: Request) {
     }
 
     const state = await getPlanState(identity);
-    if (!state.plan) {
+    if (!state.activePlan) {
       return NextResponse.json({ status: "NONE", reason: "生成计划后再记录餐食，才能对照调整。" });
     }
 
     const meals = await loadConfirmedMealsToday(identity);
-    const evaluation = evaluatePlanAdjustment(state.plan, meals);
+    const evaluation = evaluatePlanAdjustment(state.activePlan, meals);
     if (evaluation.status === "NONE") {
       return NextResponse.json({ status: "NONE", reason: evaluation.reason });
     }
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     const existing = state.adjustment;
     if (
       existing
-      && existing.baseVersion === state.plan.version
+      && existing.baseVersion === state.activePlan.version
       && existing.basedOnSignature === confirmedMealSignature(meals)
     ) {
       return NextResponse.json({

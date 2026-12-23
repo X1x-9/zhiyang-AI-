@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { DynamicPlanAdjustment } from "@/lib/plan-adjustment";
+import { adjustmentProblem } from "@/lib/menu-checks";
 import { evaluatePlanAdjustment } from "@/lib/plan-adjustment";
 import {
   normalizeAdjustmentAgainstBase,
@@ -52,12 +53,12 @@ export async function POST(request: Request) {
     }
 
     const state = await getPlanState(identity);
-    if (!state.plan) {
+    if (!state.activePlan) {
       return NextResponse.json({ error: "PLAN_REQUIRED", message: "先生成计划，再来聊怎么调整。" }, { status: 409 });
     }
 
     const meals = await loadConfirmedMealsToday(identity);
-    const evaluation = evaluatePlanAdjustment(state.plan, meals);
+    const evaluation = evaluatePlanAdjustment(state.activePlan, meals);
     if (evaluation.status !== "SUGGESTED") {
       return NextResponse.json({
         status: "NONE",
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
     const profile = await loadProfile(identity);
     const outcome = await runAdjustmentChat({
       profile,
+      plan: state.activePlan,
       base: evaluation.suggestion,
       current,
       messages,
@@ -88,6 +90,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ reply: outcome.reply, applied: false }, { status: 200 });
     }
 
+    const problem = adjustmentProblem(state.activePlan, outcome.suggestion);
+    if (problem) return NextResponse.json({ error: "CONSTRAINT_CONFLICT", message: problem }, { status: 409 });
     return NextResponse.json({
       reply: outcome.reply,
       applied: true,

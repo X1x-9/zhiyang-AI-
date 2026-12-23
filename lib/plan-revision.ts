@@ -1,5 +1,7 @@
 import { generateText, stepCountIs, tool } from "ai";
 import { z } from "zod";
+import { readAvoidance, mentionedFoods, hasFoodConflict, mealRules } from "./food-rules";
+import { parseDiningText } from "./dining-intent";
 import { getModel } from "./ai-tools";
 import type { PlanDocument, PlanRevisionDirective, PlanRevisionMealEdit } from "./plan-engine";
 import {
@@ -156,7 +158,10 @@ export function validateRevisionDirective(raw: RawPlanRevision, profile: SpacePr
     if (UNSAFE_TEXT_PATTERN.test(extraAvoid) || LINK_PATTERN.test(extraAvoid)) {
       return { ok: false, reason: "忌口说明里不能包含医疗结论或链接。" };
     }
-    if (plan.diet.avoidNote.includes(extraAvoid)) extraAvoid = null;
+    if (readAvoidance(extraAvoid).unknown.length) {
+      return { ok: false, reason: "请用明确食材名说明忌口，暂不更改计划。" };
+    }
+    if (plan.revisionState?.diet?.extraAvoid?.includes(extraAvoid)) extraAvoid = null;
   }
 
   const edits: PlanRevisionMealEdit[] = [];
@@ -167,6 +172,10 @@ export function validateRevisionDirective(raw: RawPlanRevision, profile: SpacePr
     const text = `${edit.title} ${edit.detail} ${edit.swap}`;
     if (UNSAFE_TEXT_PATTERN.test(text) || LINK_PATTERN.test(text) || KCAL_PATTERN.test(text)) {
       return { ok: false, reason: "餐次改写里不能包含医疗结论、链接或具体热量数字。" };
+    }
+    const rules = mealRules(profile, [plan.revisionState?.diet?.extraAvoid, extraAvoid].filter(Boolean).join("、"));
+    if (hasFoodConflict(rules, mentionedFoods(text)) || !mentionedFoods(edit.title).length) {
+      return { ok: false, reason: "这道菜存在忌口冲突或食材不明确，请改用另一种具体食材。" };
     }
     if (edit.title === current.title && edit.detail === current.detail && edit.swap === current.swap) continue;
     edits.push({ index: edit.index, label: current.label, title: edit.title, detail: edit.detail, swap: edit.swap });
@@ -330,11 +339,27 @@ function fallbackRevision({ feedback, profile, plan }: PlanRevisionInput): PlanR
     && plan.diet.meals.some((meal) => meal.label === "加餐");
   if (removeSnack) parts.push("去掉加餐");
 
-  const avoidMatch = feedback.match(/(?:不吃|忌口|对[^，。；;]{0,4}过敏)[:：]?\s*([^，。；;,]{1,12})/);
-  let extraAvoid = avoidMatch?.[1]?.trim() ?? null;
-  if (extraAvoid && /海鲜/.test(extraAvoid)) extraAvoid = "海鲜";
-  if (extraAvoid && plan.diet.avoidNote.includes(extraAvoid)) extraAvoid = null;
-  if (extraAvoid) parts.push(`补充忌口「${extraAvoid}」`);
+  const parsed = parseDiningText(feedback);
+  if (parsed.allergies.length || /过敏|不耐受/.test(feedback)) {
+    return { status: "REFUSED", message: "请先在我的空间核对并保存过敏原，再生成计划。此处不会自动更改过敏信息。" };
+  }
+  const exclusions = [...parsed.exclusions, ...parsed.memories.filter(m => m.kind === "avoid").map(m => m.food)];
+  if (!removeSnack && /不吃|忌口|避开|不能吃/.test(feedback) && (!exclusions.length || parsed.uncertain.length)) {
+    return { status: "FAILED", message: "没能确认全部忌口，请列出具体食物名称。" };
+  }
+  const extraAvoid = exclusions.filter(x => !plan.revisionState?.diet?.extraAvoid?.includes(x)).join("、") || null;
+  if (extraAvoid) parts.push("避开" + extraAvoid);
+  const edits: PlanRevisionMealEdit[] = [];
+  const replacement = feedback.match(/(早餐|午餐|晚餐|加餐)(?:想|请|帮我)?(?:换成|改成|换为|改为|换个|换|想吃)([^，。；;！？?]{1,30})/);
+  if (replacement) {
+    const [, label, title] = replacement;
+    const index = plan.diet.meals.findIndex(meal => meal.label === label);
+    const rules = mealRules(profile, [plan.revisionState?.diet?.extraAvoid, extraAvoid].filter(Boolean).join("、"));
+    if (index < 0 || !mentionedFoods(title).length) return { status: "FAILED", message: "请说明现有餐次和具体食材。" };
+    if (hasFoodConflict(rules, mentionedFoods(title))) return { status: "REFUSED", message: "这项替换与忌口冲突，原计划保持不变。" };
+    edits.push({ label, index, title, detail: "", swap: "" });
+    parts.push(label + "优先安排" + title);
+  }
 
   let days: SpaceDays | null = null;
   const dayMatch = feedback.match(/(?:每周|一周)?\s*([2-5])\s*次/);
@@ -439,8 +464,8 @@ function fallbackRevision({ feedback, profile, plan }: PlanRevisionInput): PlanR
     directive: {
       summary: `按你的意见${parts.join("、")}；热量与蛋白质参考保持不变。`,
       notes,
-      diet: style || removeSnack || extraAvoid
-        ? { style, removeSnack, extraAvoid, meals: [] }
+      diet: style || removeSnack || extraAvoid || edits.length
+        ? { style, removeSnack, extraAvoid, meals: edits }
         : null,
       movement: days || weekdays || minutes || equipment
         ? { days, weekdays, minutes, equipment }
@@ -468,7 +493,7 @@ export async function requestPlanRevision(input: PlanRevisionInput): Promise<Pla
     };
   }
 
-  if (!process.env.OPENAI_API_KEY) return fallbackRevision({ ...input, feedback });
+  if (!process.env.OPENAI_API_KEY || /过敏|不耐受|不吃|忌口|避开|不能吃/.test(feedback)) return fallbackRevision({ ...input, feedback });
 
   try {
     const directive = await askModel({ ...input, feedback });

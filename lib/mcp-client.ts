@@ -8,6 +8,10 @@ const REQUIRED_TOOLS = [
   "calculate_nutrition",
   "safety_check",
   "get_weather_forecast",
+  "getRegionalFoodPrices",
+  "getFoodPriceTrend",
+  "findAffordableAlternatives",
+  "optimizeMealBudget",
 ] as const;
 
 type HealthMcpConnection = {
@@ -58,6 +62,7 @@ function passageFromMcp(value: unknown): KnowledgePassage | null {
     id: `mcp-${record.index}-${record.title}`,
     index: record.index,
     title: record.title,
+    section: typeof record.section === "string" ? record.section : null,
     source: record.source,
     content: record.content,
     similarity: typeof record.similarity === "number" ? record.similarity : 0,

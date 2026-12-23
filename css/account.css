@@ -147,6 +147,29 @@
 
 .account-fineprint { margin: 12px 0 0; font-size: 11px; line-height: 1.6; color: #9aa49b; text-align: center; }
 
+.account-exit-demo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #7d8c81;
+  font-size: 11.5px;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.account-exit-demo:hover:not(:disabled) {
+  background: #f5f8f3;
+  color: #3f5b46;
+}
+.account-exit-demo:disabled {
+  opacity: 0.6;
+}
+
 .account-signed { padding-top: 4px; }
 
 @keyframes account-fade-in { from { opacity: 0; } to { opacity: 1; } }

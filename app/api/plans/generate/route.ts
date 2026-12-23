@@ -10,7 +10,10 @@ import { validateSpaceProfile } from "@/lib/space";
 
 export const maxDuration = 60;
 
-const bodySchema = z.object({ feedback: z.string().trim().max(300).optional() }).nullish();
+const bodySchema = z.object({
+  feedback: z.string().trim().max(300).optional(),
+  selection: z.object({ id: z.enum(["A", "B", "C"]), version: z.number().int().positive() }).optional(),
+}).nullish();
 
 export async function POST(request: Request) {
   const limited = rateLimit(clientKey(request, "plans-generate"), 8, 60_000);
@@ -48,6 +51,21 @@ export async function POST(request: Request) {
       );
     }
 
+    const selection = parsed.data?.selection;
+    if (selection) {
+      const state = await getPlanState(identity);
+      const base = state.plan;
+      const option = base?.diet.decision?.options.find(o => o.id === selection.id);
+      if (!base || !option || base.version !== selection.version || base.diet.decision?.selected === selection.id) {
+        throw new PlanRevisionError("可选方案已变化，请重新查看当前计划。");
+      }
+      const summary = "已选择方案 " + option.id + " · " + option.label;
+      const result = await generatePlanVersion(identity, profile, null, {
+        baseVersion: base.version, skipAgent: true, request: summary,
+        directive: { summary, notes: [], diet: null, movement: null, menuOption: selection.id },
+      });
+      return NextResponse.json({ ...await getPlanState(identity), generatedVersion: result.plan.version }, { status: 201 });
+    }
     const logger = createAiCallLogger({
       route: "plans/generate",
       model: getPlanModelName(),

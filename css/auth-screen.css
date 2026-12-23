@@ -382,6 +382,62 @@
   outline-offset: 2px;
 }
 
+.auth-demo {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.auth-demo-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  color: #93a096;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.auth-demo-or i {
+  flex: 1;
+  height: 1px;
+  background: rgba(50, 76, 54, 0.12);
+}
+
+.auth-demo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid #cfdcc9;
+  border-radius: 12px;
+  background: #f7faf5;
+  color: #355b46;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.auth-demo-btn:hover:not(:disabled) {
+  border-color: #aec4a6;
+  background: #fff;
+}
+.auth-demo-btn:focus-visible {
+  outline: 2px solid #6f9177;
+  outline-offset: 2px;
+}
+.auth-demo-btn:disabled {
+  opacity: 0.6;
+}
+.auth-demo p {
+  margin: 0;
+  color: #93a096;
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: center;
+}
+
 .auth-checking {
   position: relative;
   z-index: 1;
