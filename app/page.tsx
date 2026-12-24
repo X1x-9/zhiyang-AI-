@@ -4,7 +4,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, ChartNoAxesCombined, ChevronRight, Droplets, Dumbbell, GitBranch, LayoutDashboard, Leaf, Loader2, Maximize2, MessageCircle, Mic, Minimize2, Plus, Salad, Square, Trash2, UserRound, Utensils, Volume2, X } from "lucide-react";
+import { Camera, ChartNoAxesCombined, ChevronDown, ChevronRight, Droplets, Dumbbell, GitBranch, LayoutDashboard, Leaf, Loader2, Maximize2, MessageCircle, Mic, Minimize2, Plus, Salad, Square, Trash2, UserRound, Utensils, Volume2, X } from "lucide-react";
 import { AccountPanel } from "@/components/account-panel";
 import { AuthCheckingScreen, AuthScreen } from "@/components/auth-screen";
 import { CitationText } from "@/components/citation-text";
@@ -28,6 +28,7 @@ import { WeightReviewSection } from "@/components/weight-review";
 import { WeightTrendChart, WeightValue } from "@/components/weight-trend-chart";
 import { ReviewFluidTitle } from "@/components/review-fluid-title";
 import { drainAssistantStream, failureFromResponse, failureMessage, sourceLabel, type AssistantFailure, type AssistantMeta, type AssistantSource, type AssistantToolEvent } from "@/lib/assistant-meta";
+import { CHAT_MODELS, DEFAULT_CHAT_MODEL_ID, findChatModel, isChatModelId, type ChatModelId } from "@/lib/chat-models";
 import { formatWeightChange, getDashboard, type DashboardData, type WeekSummary } from "@/lib/dashboard";
 import { isAuthError } from "@/lib/api-error";
 import { fetchProfile } from "@/lib/profile-client";
@@ -351,6 +352,7 @@ type ChatThread = {
   title: string;
   createdAt: number;
   updatedAt: number;
+  model: ChatModelId;
   messages: ChatMessage[];
 };
 
@@ -405,13 +407,14 @@ function chatThreadTitle(messages: ChatMessage[]) {
   return text.length > 22 ? `${text.slice(0, 22)}…` : text;
 }
 
-function createChatThread(): ChatThread {
+function createChatThread(model: ChatModelId = DEFAULT_CHAT_MODEL_ID): ChatThread {
   const now = Date.now();
   return {
     id: chatMessageId("thread"),
     title: "新的对话",
     createdAt: now,
     updatedAt: now,
+    model,
     messages: [chatIntroMessage()],
   };
 }
@@ -464,6 +467,7 @@ function loadChatThreads(storageKey: string | null): ChatThread[] {
         title: typeof record.title === "string" && record.title.trim() ? record.title : chatThreadTitle(messages),
         createdAt: typeof record.createdAt === "number" ? record.createdAt : Date.now(),
         updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : Date.now(),
+        model: isChatModelId(record.model) ? record.model : DEFAULT_CHAT_MODEL_ID,
         messages,
       });
     }
@@ -710,6 +714,20 @@ function AssistantEvidence({ message, onOpen }: { message: ChatMessage; onOpen: 
   );
 }
 
+// 每个模型一组冷调粉彩色相（鼠尾草 / 青瓷 / 天青 / 藕紫），供液态虹彩指示点取色。
+const MODEL_LIQUID_HUES: Record<ChatModelId, [number, number, number]> = {
+  "deepseek-v4.1-flash-1214": [132, 162, 100],
+  "deepseek-v4-pro-0813": [160, 190, 124],
+  "qwen4-max": [212, 250, 172],
+  "qwen3.8-max": [272, 310, 205],
+  "qwen3.8-flash": [176, 144, 200],
+};
+
+function liquidToneVars(id: ChatModelId): React.CSSProperties {
+  const [h1, h2, h3] = MODEL_LIQUID_HUES[id];
+  return { "--ml-h1": h1, "--ml-h2": h2, "--ml-h3": h3 } as React.CSSProperties;
+}
+
 function ChatPanel({ identityKey }: { identityKey: string }) {
   const storageKey = chatThreadsKey(identityKey);
   const [threads, setThreads] = React.useState<ChatThread[]>(() => loadChatThreads(storageKey));
@@ -720,6 +738,7 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
   const [reaction, setReaction] = React.useState<ChatReactionId | null>(null);
   const [historyOpen, setHistoryOpen] = React.useState(() => typeof window === "undefined" || !window.matchMedia("(max-width: 640px)").matches);
   const [expanded, setExpanded] = React.useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = React.useState(false);
   const speechSupported = React.useSyncExternalStore(emptySpeechSubscribe, () => Boolean(speechRecognitionConstructor()), () => false);
   const ttsSupported = React.useSyncExternalStore(emptySpeechSubscribe, hasSpeechSynthesis, () => false);
   const [listening, setListening] = React.useState(false);
@@ -727,6 +746,7 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
   const [speakingId, setSpeakingId] = React.useState<string | null>(null);
   const [drawerSource, setDrawerSource] = React.useState<SourceDrawerItem | null>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
+  const modelRef = React.useRef<HTMLDivElement>(null);
   const recognitionRef = React.useRef<SpeechRecognitionLike | null>(null);
   const voiceBaseRef = React.useRef("");
   const voiceHintTimerRef = React.useRef<number | null>(null);
@@ -739,6 +759,8 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
 
   const orderedThreads = React.useMemo(() => [...threads].sort((a, b) => b.updatedAt - a.updatedAt), [threads]);
   const activeThread = threads.find((thread) => thread.id === activeThreadId) ?? threads[0] ?? null;
+  const activeModel = findChatModel(activeThread?.model) ?? CHAT_MODELS[0];
+  const activeModelIndex = Math.max(0, CHAT_MODELS.findIndex((model) => model.id === activeModel.id));
   const messages = activeThread?.messages ?? EMPTY_CHAT_MESSAGES;
   // Only the newest answer that filed a proposal carries the jump button, so one fur badge is on screen at most.
   const proposalMessageId = React.useMemo(() => {
@@ -791,6 +813,24 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [expanded]);
+
+  React.useEffect(() => {
+    if (!modelMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!modelRef.current?.contains(event.target as Node)) setModelMenuOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setModelMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [modelMenuOpen]);
 
   const sources = React.useMemo(() => {
     const entries = new Map<string, Omit<KnowledgeSource, "index">>();
@@ -1021,6 +1061,7 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
     const { appendUser = true, reaction: reactionId } = options;
     const text = value.trim();
     if (!activeThread || pending || (!text && !reactionId)) return;
+    setModelMenuOpen(false);
     stopSpeaking();
     stopListening();
     const threadId = activeThread.id;
@@ -1058,7 +1099,7 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
       const response = await fetch("/api/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history, ...(reactionId ? { reaction: reactionId } : {}) }),
+        body: JSON.stringify({ messages: history, model: activeThread.model, ...(reactionId ? { reaction: reactionId } : {}) }),
       });
       if (!response.ok) {
         const data = (await response.json().catch(() => null)) as { error?: string; message?: string } | null;
@@ -1139,11 +1180,17 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
     void send("", { appendUser: false, reaction: id });
   }
 
+  function selectModel(modelId: ChatModelId) {
+    if (!activeThread || pending || activeThread.model === modelId) return;
+    setThreads((current) => current.map((thread) => (thread.id === activeThread.id ? { ...thread, model: modelId } : thread)));
+  }
+
   function startNewChat() {
     if (pending) return;
     stopSpeaking();
     stopListening();
-    const thread = createChatThread();
+    setModelMenuOpen(false);
+    const thread = createChatThread(activeModel.id);
     setThreads((current) => [thread, ...current].slice(0, CHAT_THREAD_LIMIT));
     setActiveThreadId(thread.id);
     setQuestion("");
@@ -1152,6 +1199,7 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
   }
 
   function selectThread(id: string) {
+    setModelMenuOpen(false);
     if (id !== activeThread?.id) {
       stopSpeaking();
       stopListening();
@@ -1164,6 +1212,7 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
 
   function deleteThread(id: string) {
     if (pending) return;
+    setModelMenuOpen(false);
     if (id === activeThread?.id) {
       stopSpeaking();
       stopListening();
@@ -1230,11 +1279,69 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
           <div className="chat-head">
             <span className="coach-avatar"><img src="/brand/cochi-avatar.png" alt="" /></span>
             <div className="chat-head-copy"><strong>你的健康搭子</strong><small>基于个人计划提供日常建议</small></div>
+            {/* 下拉样式参考两处 Uiverse 作品（详见 css/effects.css 的模型切换样式注释）：
+                From Uiverse.io by xyzswas - https://uiverse.io/xyzswas/curly-fish-69
+                From Uiverse.io by Pradeepsaranbishnoi - https://uiverse.io/Pradeepsaranbishnoi/wise-snake-15 */}
+            <div className="chat-model" ref={modelRef} style={liquidToneVars(activeModel.id)}>
+              <button
+                type="button"
+                className="chat-model-trigger"
+                aria-haspopup="listbox"
+                aria-expanded={modelMenuOpen}
+                aria-label={`切换模型，当前 ${activeModel.label}`}
+                title={`当前模型：${activeModel.label}`}
+                disabled={!activeThread || pending}
+                onClick={() => setModelMenuOpen((open) => !open)}
+              >
+                <span className="chat-model-dot" aria-hidden="true" />
+                <span className="chat-model-name">{activeModel.short}</span>
+                <ChevronDown size={12} aria-hidden="true" />
+              </button>
+              {modelMenuOpen && (
+                <div className="chat-model-menu" role="listbox" aria-label="选择模型">
+                  <div className="chat-model-menu-head">
+                    <strong>选模型</strong>
+                    <small>同一问题换个模型，答案可能不一样；切换只影响之后的回答。</small>
+                  </div>
+                  <div
+                    className="chat-model-list"
+                    style={{ "--ml-i": activeModelIndex, "--ml-j": activeModelIndex, "--ml-n": CHAT_MODELS.length } as React.CSSProperties}
+                  >
+                    {CHAT_MODELS.map((option, index) => {
+                      const selected = option.id === activeModel.id;
+                      return (
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          className={`chat-model-option${selected ? " is-selected" : ""}`}
+                          key={option.id}
+                          style={{ ...liquidToneVars(option.id), "--oi": index } as React.CSSProperties}
+                          onClick={() => selectModel(option.id)}
+                        >
+                          <span className="chat-model-option-copy">
+                            <span className="chat-model-option-title">
+                              <b>{option.label}</b>
+                              <em>{option.tag}</em>
+                            </span>
+                            <small>{option.summary}</small>
+                          </span>
+                          <span className="chat-model-radio" aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                    <span className="chat-model-bead" aria-hidden="true" />
+                    <span className="chat-model-orb-ball" aria-hidden="true" />
+                  </div>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               className="chat-history-toggle"
               aria-expanded={historyOpen}
               aria-controls="chat-history"
+              aria-label={`对话记录，共 ${threads.length} 条`}
               onClick={() => setHistoryOpen((open) => !open)}
             >
               <MessageCircle size={11} aria-hidden="true" />

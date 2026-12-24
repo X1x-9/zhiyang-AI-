@@ -174,7 +174,7 @@ export async function proposePlanUpdate(identity: Identity, input: ProposePlanUp
   const activePlan = state.activePlan;
   if (!activePlan) throw new AgentProposalError("NO_ACTIVE_PLAN", "需要先有一版已启用的计划。");
   if (sameProfileFields(profile, applyProfilePatch(profile, patch))) {
-    throw new AgentProposalError("NO_CHANGE", "该建议与当前资料一致，不需要调整。");
+    throw new AgentProposalError("NO_CHANGE", `该建议与当前资料一致（当前：每周 ${profile.days} 天、每次 ${profile.minutes} 分钟、每日预算 ${budgetOf(profile)} 元），不需要调整。`);
   }
 
   const market = await marketFor(profile);

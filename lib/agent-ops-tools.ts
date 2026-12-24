@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import { analyzePlanAdherence } from "./agent-adherence";
-import { AgentProposalError, proposePlanUpdate } from "./agent-proposal";
+import { AgentProposalError, listAgentProposals, proposePlanUpdate } from "./agent-proposal";
 import {
   runSimulationAttempts, simulatePlanChange, validatePlanConstraints,
   type AdjustmentPatch, type SimulationBatchResult,
@@ -47,9 +47,28 @@ function deriveDefaultPatches(profile: SpaceProfile): AdjustmentPatch[] {
 export function createAgentOpsTools(identity: Identity) {
   return {
     getUserState: tool({
-      description: "读取用户综合健康状态快照：资料与目标、已启用计划、近 7 天餐食汇总、训练打卡、体重变化、行为信号、当地价格元信息。只读。",
+      description: "读取用户综合健康状态快照：资料与目标、已启用计划、当前待确认建议（pendingProposal，没有则为 null）、近 7 天餐食汇总、训练打卡、体重变化、行为信号、当地价格元信息。只读。",
       inputSchema: z.object({}),
-      execute: async () => loadAgentState(identity),
+      execute: async () => {
+        const [state, pending] = await Promise.all([
+          loadAgentState(identity),
+          listAgentProposals(identity, { status: "pending" }).catch(() => []),
+        ]);
+        const proposal = pending.find(item => item.status === "pending") ?? null;
+        return {
+          ...state,
+          pendingProposal: proposal ? {
+            id: proposal.id,
+            status: proposal.status,
+            patch: proposal.patch,
+            reason: proposal.reason,
+            targetGoal: proposal.targetGoal,
+            basePlanVersion: proposal.basePlanVersion,
+            createdAt: proposal.createdAt,
+            expiresAt: proposal.expiresAt,
+          } : null,
+        };
+      },
     }),
     analyzePlanAdherence: tool({
       description: "基于已确认记录分析计划执行情况，返回带 evidence 与 confidence（confirmed=已证实 / needs_confirmation=待确认）的问题列表。未记录餐食不等于没吃，未打卡不等于没运动。",

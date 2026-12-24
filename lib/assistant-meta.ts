@@ -143,7 +143,7 @@ export function failureMessage(failure: AssistantFailure, serverMessage = "") {
     case "network":
       return "网络没连上，检查网络后重试。";
     case "invalid":
-      return "这条消息没能发出，请换个说法再试。";
+      return serverMessage || "这条消息没能发出，请换个说法再试。";
     default:
       return serverMessage || "健康助手服务暂时不可用，请稍后重试。";
   }

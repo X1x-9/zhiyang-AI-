@@ -5137,6 +5137,535 @@ body.companion-dragging {
   }
 }
 
+/* ---------------- chat model switcher ---------------- */
+
+/*
+  Dropdown borrows two Uiverse.io references (restyled to the sage/porcelain palette):
+  From Uiverse.io by xyzswas - https://uiverse.io/xyzswas/curly-fish-69
+  MIT License, Copyright (c) xyzswas (Louis Studios)
+  From Uiverse.io by Pradeepsaranbishnoi - https://uiverse.io/Pradeepsaranbishnoi/wise-snake-15
+  MIT License, Copyright (c) Temani - https://codepen.io/t_afif/pen/abaYxQj, Pradeepsaranbishnoi (Pradeep Saran)
+*/
+
+.coach-layout .chat-model {
+  position: relative;
+  flex: none;
+}
+
+.coach-layout .chat-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 9px;
+  background: #fff;
+  border: 1px solid #dfe8dc;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(38, 53, 44, .04);
+  color: #2f5740;
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  transition: background .16s ease, border-color .16s ease, box-shadow .16s ease, color .16s ease;
+}
+
+.coach-layout .chat-model-trigger:hover:not(:disabled),
+.coach-layout .chat-model-trigger:focus-visible,
+.coach-layout .chat-model-trigger[aria-expanded="true"] {
+  background: #eef3eb;
+  border-color: hsl(var(--ml-h1, 132) 28% 80%);
+  box-shadow: 0 4px 12px -10px rgba(38, 53, 44, .3);
+}
+
+.coach-layout .chat-model-trigger:focus-visible {
+  outline: 3px solid rgba(78, 115, 88, .24);
+  outline-offset: 1px;
+}
+
+.coach-layout .chat-model-trigger:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.coach-layout .chat-model-trigger svg {
+  flex: none;
+  color: #7d8881;
+  stroke-width: 2.2;
+  transition: transform .16s ease;
+}
+
+.coach-layout .chat-model-trigger[aria-expanded="true"] svg {
+  color: #4e7358;
+  transform: rotate(180deg);
+}
+
+.coach-layout .chat-model-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, hsl(var(--ml-h1, 132) 72% 88%), hsl(var(--ml-h2, 162) 58% 68%) 52%, hsl(var(--ml-h3, 100) 50% 58%));
+  box-shadow: 0 0 0 3px hsl(var(--ml-h1, 132) 45% 70% / .18), inset 0 1px 1px rgba(255, 255, 255, .65);
+  transition: box-shadow .3s ease;
+}
+
+.coach-layout .chat-model-trigger[aria-expanded="true"] .chat-model-dot {
+  animation: chat-model-dot-breathe 2.2s ease-in-out infinite;
+}
+
+@keyframes chat-model-dot-breathe {
+  0%, 100% {
+    box-shadow: 0 0 0 3px hsl(var(--ml-h1, 132) 45% 70% / .16), inset 0 1px 1px rgba(255, 255, 255, .65);
+  }
+  50% {
+    box-shadow: 0 0 0 5px hsl(var(--ml-h2, 162) 55% 72% / .22), 0 0 8px 1px hsl(var(--ml-h2, 162) 55% 68% / .35), inset 0 1px 1px rgba(255, 255, 255, .75);
+  }
+}
+
+.coach-layout .chat-model-name {
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coach-layout .chat-model-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  width: 286px;
+  padding: 10px;
+  background:
+    linear-gradient(#fffefb, #fffefb) padding-box,
+    linear-gradient(135deg, hsl(var(--ml-h1, 132) 48% 86%), hsl(var(--ml-h2, 162) 50% 89%) 48%, hsl(var(--ml-h3, 100) 46% 86%)) border-box;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  box-shadow: 0 18px 40px -22px rgba(38, 53, 44, .4), 0 2px 6px rgba(38, 53, 44, .05);
+  animation: chat-model-in .16s ease both;
+}
+
+@keyframes chat-model-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.coach-layout .chat-model-menu-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 6px 8px;
+  border-bottom: 1px solid #edf1ea;
+}
+
+.coach-layout .chat-model-menu-head strong {
+  color: #2f5740;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.coach-layout .chat-model-menu-head small {
+  color: #7d8881;
+  font-size: 8.8px;
+  line-height: 1.55;
+}
+
+.coach-layout .chat-model-list {
+  --ml-gap: 4px;
+  --ml-leap: 0.02px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ml-gap);
+  margin-top: 6px;
+}
+
+.coach-layout .chat-model-option {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 9px 8px 10px;
+  overflow: hidden;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: #33463a;
+  font-family: inherit;
+  perspective: 600px;
+  animation: chat-model-option-in .32s cubic-bezier(.22, 1, .36, 1) backwards;
+  animation-delay: calc(var(--oi, 0) * 34ms);
+  transition:
+    border-color .2s ease,
+    box-shadow .35s cubic-bezier(.25, .46, .45, .94),
+    transform .35s cubic-bezier(.25, .46, .45, .94);
+}
+
+@keyframes chat-model-option-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.coach-layout .chat-model-option::before {
+  content: "";
+  position: absolute;
+  inset: -45% -60%;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 36%, hsl(var(--ml-h2, 162) 65% 93% / .9) 50%, rgba(255, 255, 255, .85) 54%, transparent 66%);
+  opacity: 0;
+  transform: translateX(-70%);
+  pointer-events: none;
+}
+
+.coach-layout .chat-model-option:hover::before,
+.coach-layout .chat-model-option:focus-visible::before {
+  animation: chat-model-sheen .75s cubic-bezier(.25, .46, .45, .94) both;
+}
+
+@keyframes chat-model-sheen {
+  0% { opacity: 0; transform: translateX(-70%); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(70%); }
+}
+
+.coach-layout .chat-model-option:hover,
+.coach-layout .chat-model-option:focus-visible {
+  background: linear-gradient(115deg, hsl(var(--ml-h1, 132) 46% 97%), hsl(var(--ml-h2, 162) 46% 97%) 55%, hsl(var(--ml-h3, 100) 44% 97.5%));
+  border-color: hsl(var(--ml-h1, 132) 32% 90%);
+  box-shadow: 0 8px 16px -14px hsl(var(--ml-h1, 132) 35% 45% / .35);
+  transform: translateY(-1px);
+}
+
+.coach-layout .chat-model-option:focus-visible {
+  outline: 3px solid hsl(var(--ml-h1, 132) 40% 55% / .26);
+  outline-offset: 1px;
+}
+
+.coach-layout .chat-model-option:active {
+  transform: translateY(0);
+}
+
+.coach-layout .chat-model-option::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  border-radius: 9px;
+  background: linear-gradient(120deg, hsl(var(--ml-h1, 132) 52% 94%), hsl(var(--ml-h2, 162) 48% 94%) 52%, hsl(var(--ml-h3, 100) 50% 95%));
+  background-size: 190% 190%;
+  opacity: 0;
+  transition: opacity .35s ease;
+  pointer-events: none;
+}
+
+.coach-layout .chat-model-option.is-selected {
+  border-color: hsl(var(--ml-h1, 132) 34% 84%);
+}
+
+.coach-layout .chat-model-option.is-selected::after {
+  opacity: 1;
+  animation: chat-model-aurora 7s ease-in-out .4s infinite alternate;
+}
+
+@keyframes chat-model-aurora {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+
+.coach-layout .chat-model-option-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.coach-layout .chat-model-option-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.coach-layout .chat-model-option-title b {
+  overflow: hidden;
+  color: #2c4434;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: -.005em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coach-layout .chat-model-option-title em {
+  flex: none;
+  padding: 1px 5px;
+  background: #eaf1e6;
+  border-radius: 999px;
+  color: #4e7358;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: .02em;
+}
+
+.coach-layout .chat-model-option.is-selected .chat-model-option-title em {
+  background: #fff;
+}
+
+.coach-layout .chat-model-option-copy small {
+  color: #7d8881;
+  font-size: 8.8px;
+  line-height: 1.5;
+}
+
+/* 参考 Liquid Iridescent Radio：按模型色相生成粉彩渐变球与柔光晕。 */
+.coach-layout .chat-model-radio {
+  --ml-s: 46%;
+  --ml-l: 86%;
+  position: relative;
+  flex: none;
+  width: 1.5em;
+  height: 1.5em;
+  font-size: 15px;
+  border-radius: 2em;
+  background: linear-gradient(135deg, hsl(var(--ml-h1, 132) var(--ml-s) var(--ml-l)), hsl(var(--ml-h2, 162) var(--ml-s) var(--ml-l)), hsl(var(--ml-h3, 100) var(--ml-s) var(--ml-l)));
+  border: 0.125em solid hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 20%) / .42);
+  box-shadow:
+    0 0.25em 0.5em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 40%) / .15),
+    0 0.125em 0.25em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 30%) / .2),
+    0 0.0625em 0.125em rgba(0, 0, 0, .1),
+    inset 0 0.125em 0.25em rgba(255, 255, 255, .6),
+    inset 0 -0.0625em 0.125em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 15%) / .3);
+  transform-style: preserve-3d;
+  transition: all .4s cubic-bezier(.25, .46, .45, .94);
+}
+
+.coach-layout .chat-model-radio::after {
+  content: "";
+  position: absolute;
+  inset: -0.1875em;
+  z-index: -1;
+  border-radius: 2em;
+  background: radial-gradient(ellipse at top left,
+    hsl(var(--ml-h1, 132) var(--ml-s) var(--ml-l) / .75),
+    hsl(var(--ml-h2, 162) var(--ml-s) var(--ml-l) / .5),
+    hsl(var(--ml-h3, 100) var(--ml-s) var(--ml-l) / .25));
+  filter: blur(0.125em);
+  opacity: 0;
+  transform: translateZ(-1px) scale(1);
+  transition: all .4s cubic-bezier(.25, .46, .45, .94);
+}
+
+.coach-layout .chat-model-option:hover .chat-model-radio,
+.coach-layout .chat-model-option:focus-visible .chat-model-radio {
+  --ml-s: 56%;
+  --ml-l: 88%;
+  transform: translateY(-0.125em) rotateX(5deg) translateZ(3px);
+  box-shadow:
+    0 0.5em 1em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 40%) / .2),
+    0 0.25em 0.5em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 30%) / .25),
+    0 0.125em 0.25em rgba(0, 0, 0, .15),
+    inset 0 0.1875em 0.375em rgba(255, 255, 255, .7),
+    inset 0 -0.0625em 0.125em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 15%) / .4);
+}
+
+.coach-layout .chat-model-option.is-selected .chat-model-radio {
+  --ml-s: 62%;
+  --ml-l: 80%;
+  background: radial-gradient(ellipse at top left,
+    hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) + 5%)),
+    hsl(var(--ml-h2, 162) var(--ml-s) var(--ml-l)),
+    hsl(var(--ml-h3, 100) var(--ml-s) calc(var(--ml-l) - 5%)));
+  border-color: hsl(var(--ml-h1, 132) calc(var(--ml-s) - 2%) calc(var(--ml-l) - 22%));
+  box-shadow:
+    0 0.375em 0.75em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 40%) / .25),
+    0 0.1875em 0.375em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 30%) / .3),
+    0 0.0625em 0.125em rgba(0, 0, 0, .2),
+    inset 0 0.1875em 0.375em rgba(255, 255, 255, .8),
+    inset 0 -0.0625em 0.1875em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 20%) / .4);
+  transform: translateZ(2px);
+}
+
+/* 参考 wise-snake-15：右侧圆球里的液态小球只保留一颗，停在已选模型圆球正中；切换模型时纵向弹跳过去，
+   并借参考的亚像素差 + 超调贝塞尔朝移动反方向甩尾（--ml-j × --ml-leap，约 30px/行，0.4s 回位）。
+   From Uiverse.io by Pradeepsaranbishnoi - https://uiverse.io/Pradeepsaranbishnoi/wise-snake-15
+   MIT License, Copyright (c) Temani - https://codepen.io/t_afif/pen/abaYxQj, Pradeepsaranbishnoi (Pradeep Saran) */
+.coach-layout .chat-model-orb-ball {
+  --ml-s: 62%;
+  --ml-l: 80%;
+  position: absolute;
+  top: 0;
+  left: calc(var(--ml-j, 0) * var(--ml-leap, 0.02px));
+  z-index: 3;
+  width: 100%;
+  height: calc((100% - (var(--ml-n, 5) - 1) * var(--ml-gap)) / var(--ml-n, 5));
+  font-size: 15px;
+  pointer-events: none;
+  transform: translateY(calc(var(--ml-j, 0) * (100% + var(--ml-gap))));
+  transition:
+    transform .55s cubic-bezier(.3, 1.45, .45, 1),
+    left .4s cubic-bezier(.1, -2000, .7, -2000);
+}
+
+.coach-layout .chat-model-orb-ball::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 17.5px;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%,
+    hsl(var(--ml-h1, 132) calc(var(--ml-s) + 25%) calc(var(--ml-l) - 25%)),
+    hsl(var(--ml-h2, 162) calc(var(--ml-s) + 20%) calc(var(--ml-l) - 35%)),
+    hsl(var(--ml-h1, 132) calc(var(--ml-s) + 15%) calc(var(--ml-l) - 45%)));
+  box-shadow:
+    0 0.0625em 0.125em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 50%) / .4),
+    inset 0 0.0312em 0.0625em rgba(255, 255, 255, .4);
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+  animation:
+    chat-model-orb-pop .55s cubic-bezier(.68, -.25, .265, 1.25) .12s both,
+    chat-model-orb-pulse 2s ease-in-out .7s infinite;
+}
+
+@keyframes chat-model-orb-pop {
+  from { opacity: 0; transform: translateY(-50%) scale(0); }
+  to { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+
+@keyframes chat-model-orb-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0.0625em 0.125em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 50%) / .4),
+      inset 0 0.0312em 0.0625em rgba(255, 255, 255, .4);
+  }
+  50% {
+    box-shadow:
+      0 0.0625em 0.1875em hsl(var(--ml-h1, 132) var(--ml-s) calc(var(--ml-l) - 50%) / .6),
+      0 0 0.25em hsl(var(--ml-h1, 132) calc(var(--ml-s) + 20%) calc(var(--ml-l) - 30%) / .3),
+      inset 0 0.0312em 0.0625em rgba(255, 255, 255, .6);
+  }
+}
+
+.coach-layout .chat-model-option:hover .chat-model-radio::after,
+.coach-layout .chat-model-option:focus-visible .chat-model-radio::after {
+  opacity: 1;
+  transform: translateZ(-1px) scale(1.1);
+}
+
+.coach-layout .chat-model-option:active .chat-model-radio {
+  transform: scale(.96) translateY(0.0625em) rotateX(-2deg);
+  transition: all .1s cubic-bezier(.25, .46, .45, .94);
+}
+
+/* 参考 wise-snake-15：单颗液态指示滴在选项间弹性滑动，默认停在已选行，悬停/聚焦时跟手预览。 */
+.coach-layout .chat-model-bead {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: 100%;
+  height: calc((100% - (var(--ml-n, 5) - 1) * var(--ml-gap)) / var(--ml-n, 5));
+  pointer-events: none;
+  transform: translateY(calc(var(--ml-i, 0) * (100% + var(--ml-gap))));
+  transition: transform .55s cubic-bezier(.3, 1.45, .45, 1);
+}
+
+.coach-layout .chat-model-bead::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, hsl(var(--ml-h1, 132) 78% 86%), hsl(var(--ml-h2, 162) 68% 62%) 58%, hsl(var(--ml-h3, 100) 60% 56%));
+  box-shadow:
+    0 0 0 3px hsl(var(--ml-h1, 132) 55% 70% / .2),
+    0 0 12px 2px hsl(var(--ml-h2, 162) 65% 64% / .55),
+    inset 0 1px 1px rgba(255, 255, 255, .65);
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+  animation: chat-model-bead-in .5s cubic-bezier(.68, -.25, .265, 1.25) .1s both;
+}
+
+@keyframes chat-model-bead-in {
+  0% { opacity: 0; transform: translateY(-50%) scale(.2); }
+  60% { opacity: 1; transform: translateY(-50%) scale(1.25); }
+  100% { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+
+.coach-layout .chat-model-list:has(.chat-model-option:nth-child(1):is(:hover, :focus-visible)) .chat-model-bead { --ml-i: 0; }
+.coach-layout .chat-model-list:has(.chat-model-option:nth-child(2):is(:hover, :focus-visible)) .chat-model-bead { --ml-i: 1; }
+.coach-layout .chat-model-list:has(.chat-model-option:nth-child(3):is(:hover, :focus-visible)) .chat-model-bead { --ml-i: 2; }
+.coach-layout .chat-model-list:has(.chat-model-option:nth-child(4):is(:hover, :focus-visible)) .chat-model-bead { --ml-i: 3; }
+.coach-layout .chat-model-list:has(.chat-model-option:nth-child(5):is(:hover, :focus-visible)) .chat-model-bead { --ml-i: 4; }
+
+@media (max-width: 640px) {
+  .coach-layout .chat-head { gap: 8px; }
+  .coach-layout .chat-history-toggle {
+    width: 24px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .coach-layout .chat-history-toggle span { display: none; }
+
+  .coach-layout .chat-model-trigger {
+    gap: 5px;
+    padding: 0 7px;
+  }
+
+  .coach-layout .chat-model-dot { display: none; }
+
+  .coach-layout .chat-model-name { max-width: 78px; }
+
+  .coach-layout .chat-model-list { --ml-leap: 0.008px; }
+
+  .coach-layout .chat-model-menu {
+    right: -68px;
+    width: min(286px, calc(100vw - 48px));
+    max-height: calc(100vh - 340px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coach-layout .chat-model-trigger,
+  .coach-layout .chat-model-trigger svg,
+  .coach-layout .chat-model-dot,
+  .coach-layout .chat-model-trigger[aria-expanded="true"] .chat-model-dot,
+  .coach-layout .chat-model-option,
+  .coach-layout .chat-model-option::before,
+  .coach-layout .chat-model-option:hover::before,
+  .coach-layout .chat-model-option:focus-visible::before,
+  .coach-layout .chat-model-option::after,
+  .coach-layout .chat-model-option.is-selected,
+  .coach-layout .chat-model-option.is-selected::after,
+  .coach-layout .chat-model-radio,
+  .coach-layout .chat-model-option:active .chat-model-radio,
+  .coach-layout .chat-model-radio::after,
+  .coach-layout .chat-model-orb-ball,
+  .coach-layout .chat-model-orb-ball::before,
+  .coach-layout .chat-model-bead,
+  .coach-layout .chat-model-bead::before { transition: none; animation: none; }
+  .coach-layout .chat-model-menu { animation: none; }
+  .coach-layout .chat-model-option:hover,
+  .coach-layout .chat-model-option:focus-visible,
+  .coach-layout .chat-model-option:active { transform: none; }
+  .coach-layout .chat-model-option:hover .chat-model-radio,
+  .coach-layout .chat-model-option:focus-visible .chat-model-radio,
+  .coach-layout .chat-model-option:active .chat-model-radio { transform: none; }
+}
+
 /* ---------------- chat fullscreen ---------------- */
 
 .page-heading--coach { margin-top: -28px; }

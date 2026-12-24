@@ -2,6 +2,7 @@ import { createOpenAI, openai } from "@ai-sdk/openai";
 import { tool } from "ai";
 import { z } from "zod";
 import { assessHealthSafety } from "./ai-safety";
+import { findChatModel, type ChatModelId } from "./chat-models";
 import { searchKnowledge, type KnowledgePassage } from "./rag";
 import { getWeatherForecast as fetchWeatherForecast } from "./weather";
 import { findAffordableAlternatives, getFoodPriceTrend, getRegionalFoodPrices, optimizeMealBudget } from "./price-tools";
@@ -136,6 +137,44 @@ export function getPlanModelName() {
 
 export function getModel() {
   return getChatProvider()(getChatModelName());
+}
+
+function getAltChatCredentials() {
+  const apiKey = process.env.ALT_CHAT_API_KEY?.trim();
+  const baseURL = process.env.ALT_CHAT_BASE_URL?.trim();
+  if (apiKey && baseURL) return { apiKey, baseURL };
+  const embeddingKey = process.env.EMBEDDING_API_KEY?.trim();
+  const embeddingBaseURL = process.env.EMBEDDING_BASE_URL?.trim();
+  if (embeddingKey && embeddingBaseURL) return { apiKey: embeddingKey, baseURL: embeddingBaseURL };
+  return null;
+}
+
+// 健康搭子切换的模型都在同一个 OpenAI 兼容聚合通道上；未单独配置 ALT_CHAT_* 时复用 EMBEDDING_*。
+export function isChatModelConfigured(modelId: ChatModelId) {
+  return Boolean(findChatModel(modelId)) && Boolean(getAltChatCredentials());
+}
+
+// Switcher models default to thinking output on the aggregator, which adds
+// latency and eats into maxOutputTokens; disable it for chat responses.
+const altChatFetch: typeof fetch = async (input, init) => {
+  if (init?.body && typeof init.body === "string") {
+    try {
+      const body = JSON.parse(init.body);
+      if (body && typeof body === "object" && body.enable_thinking === undefined) {
+        init = { ...init, body: JSON.stringify({ ...body, enable_thinking: false }) };
+      }
+    } catch {
+      // Non-JSON request bodies are passed through unchanged.
+    }
+  }
+  return fetch(input, init);
+};
+
+export function getChatModel(modelId: ChatModelId) {
+  if (!findChatModel(modelId)) throw new Error(`Unsupported chat model: ${modelId}`);
+  const credentials = getAltChatCredentials();
+  if (!credentials) throw new Error("ALT_CHAT_API_KEY / ALT_CHAT_BASE_URL is not configured.");
+  return createOpenAI({ ...credentials, fetch: altChatFetch })(modelId);
 }
 
 export function getPlanModel() {
