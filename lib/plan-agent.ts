@@ -94,6 +94,12 @@ function fallbackRationale(input: PlanAgentInput, focus: PlanFocus, focusNote: s
   return notes;
 }
 
+export function planAgentTimeoutMs() {
+  const raw = Number(process.env.PLAN_AGENT_TIMEOUT_MS);
+  if (!Number.isFinite(raw) || raw <= 0) return 42000;
+  return Math.max(5000, Math.min(50000, Math.round(raw)));
+}
+
 export async function runPlanAgent(input: PlanAgentInput): Promise<PlanAgentDraft> {
   if (!process.env.OPENAI_API_KEY) {
     return {
@@ -392,6 +398,7 @@ export async function runPlanAgent(input: PlanAgentInput): Promise<PlanAgentDraf
       stopWhen: stepCountIs(8),
       maxOutputTokens: 1600,
       temperature: 0.2,
+      abortSignal: AbortSignal.timeout(planAgentTimeoutMs()),
     });
 
     if (!captured.mealToolCalled && !captured.targetToolCalled && !captured.ragCalled) {
@@ -455,8 +462,9 @@ export async function runPlanAgent(input: PlanAgentInput): Promise<PlanAgentDraf
       ragStatus: captured.ragStatus,
     };
   } catch (error) {
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
     console.error("PLAN AGENT ERROR", error instanceof Error ? error.message : "unknown");
-    if (!captured.ragCalled && isRagConfigured()) {
+    if (!timedOut && !captured.ragCalled && isRagConfigured()) {
       const fallbackQuery = guidelineQuery(input.profile);
       const fallback = await searchKnowledge(fallbackQuery, 4).catch(() => null);
       if (fallback) {

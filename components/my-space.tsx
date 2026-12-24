@@ -11,8 +11,10 @@ import {
   ArrowDown,
   ArrowRight,
   Check,
+  ChevronRight,
   CircleAlert,
   Info,
+  NotebookPen,
   RotateCw,
   ShieldCheck,
   Wallet,
@@ -20,6 +22,7 @@ import {
 import { GrowingLoader, Reveal } from "@/components/experience";
 import { GlitchButton } from "@/components/glitch-button";
 import HeroAccordion from "@/components/hero-accordion";
+import { MemoryBoard } from "@/components/memory-board";
 import { chinaTodayDateKey, getWeightEntries, type DashboardData } from "@/lib/dashboard";
 import type { PlanDocument } from "@/lib/plan-engine";
 import {
@@ -224,6 +227,9 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
   const [clearing, setClearing] = React.useState(false);
   const [confirmingClear, setConfirmingClear] = React.useState(false);
   const [clearedGuard, setClearedGuard] = React.useState(false);
+  const [memoryOpen, setMemoryOpen] = React.useState(false);
+  const openMemories = React.useCallback(() => setMemoryOpen(true), []);
+  const closeMemories = React.useCallback(() => setMemoryOpen(false), []);
   const [weightInput, setWeightInput] = React.useState("");
   const [weightBase, setWeightBase] = React.useState("");
   const [weightDirty, setWeightDirty] = React.useState(false);
@@ -684,11 +690,19 @@ export function MySpace({ data, loading, profile, hasStored, demo }: MySpaceProp
             <ShieldCheck size={12} aria-hidden="true" />
             {hasStored ? (isDemo ? "保存在演示沙盒" : "已保存到你的账户") : (isDemo ? "保存后进入演示沙盒" : "保存后进入你的账户")}
           </p>
+          <p className="ms-pass-mem" aria-hidden="true">
+            <span className="ms-pass-mem-icon"><NotebookPen size={13} /></span>
+            <span className="ms-pass-mem-copy"><strong>长期记忆</strong><small>点开看看健康搭子记住了什么</small></span>
+            <ChevronRight size={14} />
+          </p>
+          <button type="button" className="ms-pass-hit" onClick={openMemories} aria-label="打开长期记忆卡片" />
           </motion.aside>
         </div>
         <span className="ms-hero-glare" aria-hidden="true" />
         </motion.section>
       </div>
+
+      {memoryOpen && <MemoryBoard demo={isDemo} onClose={closeMemories} />}
 
       {isDemo && (
         <p className="ms-notice" role="note">

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fireAgentEvent } from "@/lib/agent-events";
 import { z } from "zod";
 import { IdentityError, resolveIdentity } from "@/lib/identity";
 import { loadProfile, clearProfile, saveProfile } from "@/lib/profile-store";
@@ -55,6 +56,7 @@ export async function PUT(request: Request) {
       savedAt: new Date().toISOString(),
     };
     await saveProfile(identity, saved);
+    fireAgentEvent(identity, "PROFILE_UPDATED");
     return NextResponse.json({
       demo: identity.kind === "demo",
       authenticated: identity.kind === "user",
@@ -79,6 +81,7 @@ export async function DELETE() {
     }
 
     await clearProfile(identity);
+    fireAgentEvent(identity, "PROFILE_UPDATED");
     return NextResponse.json({ cleared: true, demo: identity.kind === "demo" });
   } catch (error) {
     if (error instanceof IdentityError) {

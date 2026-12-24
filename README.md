@@ -100,8 +100,8 @@ github源码仓库（进行项目版本管理）：https://github.com/X1x-9/zhiy
 
 - **邮箱密码**：注册与登录，密码使用 bcrypt 哈希存储。
 - **JWT 会话**：有效期 30 天，会话内统一解析 `userId` 与 `profileId`。
-- **免注册体验**：使用 httpOnly 会话 cookie 的沙盒，数据只存在进程内，与账号数据互不读写。
-- **生产开关**：`DEMO_MODE="false"` 时关闭演示模式，恢复登录校验。
+- **演示沙盒**：只能从登录页的「进入演示沙盒」入口进入；使用 httpOnly 会话 cookie，数据只存在进程内，与账号数据互不读写。
+- **退出与拦截**：退出登录或退出演示后回到登录页；未登录访问不再自动进入演示沙盒。
 
 ## 🛠️ 技术架构
 
@@ -177,7 +177,7 @@ github源码仓库（进行项目版本管理）：https://github.com/X1x-9/zhiy
 - **演示账号**：3359786126@qq.com
 - **演示密码**：11111111
 - **构建与启动**：`prisma generate && next build`，`next start` 监听 3100 端口。
-- **环境变量**：`AUTH_SECRET`、`DATABASE_URL`、`OPENAI_*`、`EMBEDDING_*`、`PLAN_MODEL` 等在服务器环境注入；生产环境设置 `DEMO_MODE="false"`。
+- **环境变量**：`AUTH_SECRET`、`DATABASE_URL`、`OPENAI_*`、`EMBEDDING_*`、`PLAN_MODEL` 等在服务器环境注入。
 - **数据**：MySQL 与业务同机；迁移使用独立账号，运行时账号只授予业务表权限。
 - **环境分离**：本地开发与公网 ECS 分开部署，计划版本与代码快照可回退。
 
@@ -193,7 +193,7 @@ github源码仓库（进行项目版本管理）：https://github.com/X1x-9/zhiy
 - MySQL 8（本机安装或可访问的实例）
 - 可选：OpenAI 兼容的对话/视觉/Embedding 服务与云端 TTS 服务
 
-不配置模型 Key 也可以启动：`DEMO_MODE=true` 时可直接体验演示流程；AI 助手、拍照识别、语音朗读与 RAG 检索需要对应 Key。
+不配置模型 Key 也可以启动：在登录页点「进入演示沙盒」即可直接体验演示流程；AI 助手、拍照识别、语音朗读与 RAG 检索需要对应 Key。
 
 ### 2. 安装依赖
 
@@ -223,7 +223,7 @@ cp .env.example .env.local
 | `VISION_*`、`MEAL_*` | 餐食识别需要 | 图片识别与结构化分析 |
 | `EMBEDDING_*` | RAG 检索需要 | 知识库向量化与检索 |
 | `TTS_*` | 云端朗读需要 | 百炼 Qwen-TTS；留空时复用 `EMBEDDING_API_KEY` |
-| `DEMO_MODE` | 可选 | 默认 `true`；生产环境设为 `false` 恢复登录校验 |
+| `DEMO_MODE` | 可选 | 仅作认证密钥兜底标记；演示沙盒入口在登录页 |
 
 `.env.local` 只保存在本机，已被 `.gitignore` 排除，不要提交到仓库或发给评委。
 
@@ -362,8 +362,9 @@ npm run build
 - v25 · 2026-11-16 · 最新版
 - v26 · 2026-11-16 · 最终版
 - v27 · 2026-12-23 · 用餐条件、民生价格采集与 RAG 评测
+- v28 · 2026-12-24 · 计划 Agent 主动建议与记忆、待确认建议卡片、登录演示沙盒入口
 
-> v01–v26 为开发快照编号；当前发布版本为 v1.0.0。
+> v01–v28 为开发快照编号；当前发布版本为 v1.0.0。
 
 ### 待优化项
 
@@ -382,7 +383,7 @@ npm run build
 ## 📦 版本信息
 
 - **当前版本**：v1.0.0
-- **最后更新**：2026-12-23
+- **最后更新**：2026-12-24
 - **技术栈**：Next.js 16 · React 19 · TypeScript 5.9 · MySQL 8 · AI SDK 7
 - **技术文档**：[智养AI技术文档.pdf](智养AI技术文档.pdf)
 - **项目介绍**：[项目介绍.md](项目介绍.md)

@@ -19,11 +19,15 @@ export async function readPriceBook(key: string): Promise<PriceBook | null> {
   const weeklyRows = rows.filter(r => r.kind === "weekly");
   const marketDate = marketRows.length ? day(marketRows[0].date) : null;
   const values: Record<string, number> = {};
+  const recent: Record<string, string> = {};
   const seen = new Set<string>();
   for (const row of marketRows) {
     if (seen.has(row.itemId)) continue;
     seen.add(row.itemId);
     values[row.itemId] = row.price;
+    const on = day(row.date);
+    // Not in the newest announcement, carried over from an earlier crawl of this region.
+    if (marketDate && on !== marketDate) recent[row.itemId] = on;
   }
   let weekly: PriceBook["weekly"];
   if (weeklyRows.length) {
@@ -33,6 +37,7 @@ export async function readPriceBook(key: string): Promise<PriceBook | null> {
       if (day(row.date) !== weeklyDate || items.includes(row.itemId)) continue;
       items.push(row.itemId);
       values[row.itemId] = row.price;
+      delete recent[row.itemId];
     }
     weekly = { date: weeklyDate, url: weeklyRows[0].url, items };
   }
@@ -48,7 +53,66 @@ export async function readPriceBook(key: string): Promise<PriceBook | null> {
     checked: rows[0].crawledAt.toISOString(),
     ...(sample.period ? { period: sample.period } : {}),
     ...(weekly ? { weekly } : {}),
+    ...(Object.keys(recent).length ? { recent } : {}),
   };
+}
+
+export const NATIONAL_WINDOW_DAYS = 90;
+export type NationalMedian = { price: number; areas: number; date: string };
+let nationalCache: { until: number; value: Record<string, NationalMedian> } | null = null;
+
+/**
+ * Median of each item's latest price across every region with data in the window.
+ * The bundled snapshot is the base layer; database rows override it per region + item.
+ */
+export async function readNationalMedians(days = NATIONAL_WINDOW_DAYS): Promise<Record<string, NationalMedian>> {
+  if (nationalCache && nationalCache.until > Date.now()) return nationalCache.value;
+  const cutoff = day(new Date(Date.now() - days * 86400000));
+  const latest = new Map<string, { price: number; date: string }>();
+  for (const [key, book] of Object.entries(initial as Record<string, PriceBook>)) {
+    if (!book?.date || !book.values) continue;
+    for (const [itemId, price] of Object.entries(book.values)) {
+      latest.set(key + "|" + itemId, { price, date: book.date });
+    }
+  }
+  try {
+    const prisma = getPrisma();
+    const rows = await prisma.foodPriceHistory.findMany({
+      where: { flagged: false, date: { gte: new Date(cutoff + "T00:00:00.000Z") } },
+      select: { sourceKey: true, itemId: true, price: true, date: true },
+      orderBy: [{ date: "asc" }, { id: "asc" }],
+    });
+    for (const row of rows) {
+      const k = row.sourceKey + "|" + row.itemId;
+      const on = day(row.date);
+      const prev = latest.get(k);
+      if (!prev || prev.date <= on) latest.set(k, { price: row.price, date: on });
+    }
+  } catch {
+    // Snapshot only when the database is unavailable.
+  }
+  const byItem = new Map<string, { price: number; date: string }[]>();
+  for (const [k, v] of latest) {
+    if (v.date < cutoff) continue;
+    const itemId = k.slice(k.indexOf("|") + 1);
+    if (!Object.hasOwn(priceList, itemId)) continue;
+    const list = byItem.get(itemId) ?? [];
+    list.push(v);
+    byItem.set(itemId, list);
+  }
+  const value: Record<string, NationalMedian> = {};
+  for (const [itemId, list] of byItem) {
+    const prices = list.map(x => x.price).sort((a, b) => a - b);
+    const mid = prices.length >> 1;
+    const median = prices.length % 2 ? prices[mid] : (prices[mid - 1] + prices[mid]) / 2;
+    value[itemId] = {
+      price: Math.round(median * 100) / 100,
+      areas: prices.length,
+      date: list.reduce((max, x) => (x.date > max ? x.date : max), ""),
+    };
+  }
+  nationalCache = { until: Date.now() + 5 * 60_000, value };
+  return value;
 }
 
 export type SaveResult = { total: number; flagged: number };

@@ -212,3 +212,67 @@ ALTER TABLE `FoodPriceHistory`
 ALTER TABLE `PriceCrawlLog`
   ADD CONSTRAINT `PriceCrawlLog_sourceKey_fkey`
   FOREIGN KEY (`sourceKey`) REFERENCES `PriceSource`(`key`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+CREATE TABLE IF NOT EXISTS `AgentProposal` (
+  `id` VARCHAR(191) NOT NULL,
+  `profileId` VARCHAR(191) NOT NULL,
+  `status` VARCHAR(16) NOT NULL DEFAULT 'pending',
+  `reason` VARCHAR(500) NOT NULL,
+  `rationale` VARCHAR(1000) NOT NULL DEFAULT '',
+  `targetGoal` VARCHAR(200) NOT NULL DEFAULT '',
+  `patch` JSON NOT NULL,
+  `baseline` JSON NOT NULL,
+  `projected` JSON NOT NULL,
+  `observationDays` INT NOT NULL DEFAULT 7,
+  `basePlanVersion` INT NULL,
+  `appliedVersion` INT NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL,
+  `decidedAt` DATETIME(3) NULL,
+  `expiresAt` DATETIME(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  INDEX `AgentProposal_profileId_status_idx` (`profileId`, `status`),
+  INDEX `AgentProposal_profileId_createdAt_idx` (`profileId`, `createdAt`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `AgentEvaluation` (
+  `id` VARCHAR(191) NOT NULL,
+  `profileId` VARCHAR(191) NOT NULL,
+  `proposalId` VARCHAR(191) NOT NULL,
+  `status` VARCHAR(16) NOT NULL DEFAULT 'pending',
+  `observationDays` INT NOT NULL DEFAULT 7,
+  `dueAt` DATETIME(3) NOT NULL,
+  `baseline` JSON NULL,
+  `result` JSON NULL,
+  `verdict` VARCHAR(32) NULL,
+  `summary` VARCHAR(500) NULL,
+  `evaluatedAt` DATETIME(3) NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE INDEX `AgentEvaluation_proposalId_key` (`proposalId`),
+  INDEX `AgentEvaluation_profileId_status_idx` (`profileId`, `status`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+ALTER TABLE `AgentEvaluation`
+  ADD CONSTRAINT `AgentEvaluation_proposalId_fkey`
+  FOREIGN KEY (`proposalId`) REFERENCES `AgentProposal`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+CREATE TABLE IF NOT EXISTS `AgentMemory` (
+  `id` VARCHAR(191) NOT NULL,
+  `profileId` VARCHAR(191) NOT NULL,
+  `kind` VARCHAR(16) NOT NULL,
+  `value` VARCHAR(120) NOT NULL,
+  `label` VARCHAR(200) NOT NULL DEFAULT '',
+  `layer` VARCHAR(10) NOT NULL DEFAULT 'long',
+  `status` VARCHAR(12) NOT NULL DEFAULT 'active',
+  `source` VARCHAR(12) NOT NULL DEFAULT 'user',
+  `evidence` VARCHAR(500) NOT NULL DEFAULT '',
+  `expiresAt` DATETIME(3) NULL,
+  `confirmedAt` DATETIME(3) NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  INDEX `AgentMemory_profileId_status_kind_idx` (`profileId`, `status`, `kind`),
+  INDEX `AgentMemory_profileId_createdAt_idx` (`profileId`, `createdAt`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

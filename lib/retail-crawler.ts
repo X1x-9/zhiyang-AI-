@@ -263,6 +263,8 @@ export async function crawlPrices(key: string): Promise<PriceBook> {
   throw Error("未接入该地区 " + key);
 }
 
+// Past this window a region's own prices are no longer treated as recent.
+const STALE_RECENT_DAYS = 90;
 const readCache = new Map<string, { until: number; value: PriceBook | null }>();
 export async function pricesFor(city: string): Promise<PriceBook | null> {
   const key = regionFor(city);
@@ -270,14 +272,34 @@ export async function pricesFor(city: string): Promise<PriceBook | null> {
   const hit = readCache.get(key);
   if (hit && hit.until > Date.now()) return hit.value;
   let value: PriceBook | null = null;
+  let store: typeof import("./price-store") | null = null;
   try {
-    const store = await import("./price-store");
+    store = await import("./price-store");
     value = await store.readPriceBook(key);
   } catch {
     value = null;
   }
   if (!value) value = (initial as Record<string, PriceBook>)[key] ?? null;
-  if (value && !inDate(value.date, feeds[key].days)) value = null;
+  if (value && !inDate(value.date, feeds[key].days)) {
+    // Keep an outdated announcement as recent crawled prices instead of dropping the region.
+    value = inDate(value.date, STALE_RECENT_DAYS) ? { ...value, stale: true } : null;
+  }
+  if (value && store) {
+    let medians: Record<string, import("./price-store").NationalMedian> = {};
+    try {
+      medians = await store.readNationalMedians();
+    } catch {
+      medians = {};
+    }
+    const values = { ...value.values };
+    const fallback = { ...(value.fallback ?? {}) };
+    for (const [id, median] of Object.entries(medians)) {
+      if (values[id] !== undefined) continue;
+      values[id] = median.price;
+      fallback[id] = { kind: "national", areas: median.areas, date: median.date };
+    }
+    value = { ...value, values, ...(Object.keys(fallback).length ? { fallback } : {}) };
+  }
   readCache.set(key, { value, until: Date.now() + 60000 });
   return value;
 }

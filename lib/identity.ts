@@ -1,7 +1,6 @@
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
 import { auth } from "./auth";
-import { isDemoMode } from "./demo-data";
 import { getPrisma } from "./prisma";
 
 export const DEMO_SESSION_COOKIE = "zy_demo_session";
@@ -84,9 +83,7 @@ export async function resolveIdentity(): Promise<Identity | null> {
     }
   }
 
-  if (!isDemoMode()) {
-    const store = await cookies();
-    if (store.get(DEMO_ENTRY_COOKIE)?.value !== "1") return null;
-  }
+  const store = await cookies();
+  if (store.get(DEMO_ENTRY_COOKIE)?.value !== "1") return null;
   return demoIdentity();
 }

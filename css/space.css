@@ -544,6 +544,75 @@
   color: #8b7f68;
 }
 
+.ms-pass-mem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px dashed #d8cfb6;
+  color: #2f4a38;
+  transition: color .2s ease;
+}
+
+.ms-pass-mem-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 1px solid #c9b489;
+  border-radius: 8px;
+  background: #fbf6ea;
+  color: #8a6a3c;
+}
+
+.ms-pass-mem-copy {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ms-pass-mem-copy strong {
+  font-size: 11px;
+  font-weight: 700;
+  color: #2f4a38;
+}
+
+.ms-pass-mem-copy small {
+  font-size: 9.5px;
+  color: #8b7f68;
+}
+
+.ms-pass-mem > svg {
+  flex: none;
+  color: #8a6a3c;
+  transition: transform .2s ease;
+}
+
+.ms-pass-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ms-pass-hit:focus-visible {
+  outline: 2px solid #b0763f;
+  outline-offset: 4px;
+}
+
+@media (hover: hover) {
+  .ms-stack:hover .ms-pass-mem > svg {
+    transform: translateX(2px);
+  }
+}
+
 .ms-notice {
   display: flex;
   align-items: flex-start;

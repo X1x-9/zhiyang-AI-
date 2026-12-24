@@ -4,7 +4,7 @@ import { assessHealthSafety } from "./ai-safety";
 import { FOOD_DATA_SOURCE, FOOD_DATA_VERSION, matchFood, scaleNutrition } from "./food-data";
 import { searchKnowledge } from "./rag";
 import { getWeatherForecast } from "./weather";
-import { findAffordableAlternatives, getFoodPriceTrend, getRegionalFoodPrices, optimizeMealBudget } from "./price-tools";
+import { findAffordableAlternatives, getFoodPriceTrend, getRegionalFoodPrices, optimizeMealBudget, PRICE_ORIGIN_LABELS } from "./price-tools";
 
 const searchPassageSchema = z.object({
   index: z.number(),
@@ -300,7 +300,7 @@ export function createHealthMcpServer() {
     "getRegionalFoodPrices",
     {
       title: "查询地区食材价格",
-      description: "查询用户所在城市或省份最新一期公开的食材零售参考价（来自政府价格监测公告，已做单位换算）。可按食材名筛选；没有覆盖或未接入时如实返回，不得编造。价格是公示参考价，不是实时售价。",
+      description: "查询用户所在城市或省份最新一期公开的食材零售参考价（来自政府价格监测公告，已做单位换算）。当地公告没覆盖的食材，会依次用当地近期采集价、其他已接入地区近期采集中位价、内置参考价或通用估算价补齐，每项用 origin 标明来源；只有「当地公告价」是公示参考价，其余不是实时售价、不得当作当地公告价。",
       inputSchema: z.object({
         city: z.string().trim().min(2).max(30).describe("中国城市或省份名，如「重庆」「成都」"),
         items: z.array(z.string().trim().min(1).max(30)).max(30).optional().describe("可选食材名列表，如 [\"猪肉\",\"鸡蛋\"]；不传返回全部已覆盖食材"),
@@ -310,8 +310,8 @@ export function createHealthMcpServer() {
       const result = await getRegionalFoodPrices(city, items);
       const text = result.status === "OK"
         ? [
-            `${result.area} · ${result.date} · ${result.source}`,
-            ...result.items.slice(0, 40).map(i => `${i.name} ${i.price} 元（每 ${i.unit}）${i.referencePrice !== null ? `，内置参考价 ${i.referencePrice}` : ""}`),
+            `${result.area} · ${result.date} · ${result.source}${result.stale ? "（最新公告已过时效，保留为近期采集价）" : ""}`,
+            ...result.items.slice(0, 40).map(i => `${i.name} ${i.price} 元（每 ${i.unit}，${PRICE_ORIGIN_LABELS[i.origin]}）${i.referencePrice !== null && i.origin !== "reference" && i.origin !== "generic" ? `，内置参考价 ${i.referencePrice}` : ""}`),
             ...(result.items.length > 40 ? [`另有 ${result.items.length - 40} 项未列出`] : []),
             ...(result.missing.length ? ["未返回：" + result.missing.map(m => `${m.query}（${m.reason}）`).join("、")] : []),
             result.note,
@@ -350,7 +350,7 @@ export function createHealthMcpServer() {
     "findAffordableAlternatives",
     {
       title: "寻找更经济的替代食材",
-      description: "在同类食材中按「每 100 克蛋白质的估算成本」寻找更便宜的替代（优先用地区公示价，未覆盖的用内置参考价），返回价格、蛋白质含量与节省比例。属于估算参考，实际价格与份量以购买为准。",
+      description: "在同类食材中按「每 100 克蛋白质的估算成本」寻找更便宜的替代（优先用当地公告价，未覆盖时用全国近期采集中位价或内置参考价），返回价格、蛋白质含量与节省比例。属于估算参考，实际价格与份量以购买为准。",
       inputSchema: z.object({
         city: z.string().trim().min(2).max(30).describe("中国城市或省份名，如「重庆」"),
         item: z.string().trim().min(1).max(30).describe("要替换的食材名，如「猪肉」「牛肉」"),
@@ -362,7 +362,7 @@ export function createHealthMcpServer() {
       const text = result.status === "OK" && result.item
         ? [
             `${result.item.name}：${result.item.price ?? "?"} 元（每 500 克）· 每 100g 蛋白质约 ${result.item.costPer100gProtein ?? "?"} 元 · 蛋白质 ${result.item.proteinPer100g}g/100g`,
-            ...result.alternatives.map(a => `${a.name} ${a.price} 元（每 ${a.unit}，${a.priceSource === "regional" ? "地区公示价" : "内置参考价"}）· 每 100g 蛋白质 ${a.costPer100gProtein} 元 · 约省 ${a.savingPct}% · 蛋白质 ${a.proteinPer100g}g/100g`),
+            ...result.alternatives.map(a => `${a.name} ${a.price} 元（每 ${a.unit}，${a.priceSource === "regional" ? "当地公告价" : a.priceSource === "national" ? "全国近期采集中位价" : "内置参考价"}）· 每 100g 蛋白质 ${a.costPer100gProtein} 元 · 约省 ${a.savingPct}% · 蛋白质 ${a.proteinPer100g}g/100g`),
             result.note,
           ].join("\n")
         : result.note;

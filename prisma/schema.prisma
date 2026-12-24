@@ -210,3 +210,64 @@ model PriceCrawlLog {
 
   @@index([sourceKey, startedAt])
 }
+
+model AgentProposal {
+  id              String           @id @default(cuid())
+  profileId       String
+  status          String           @default("pending") @db.VarChar(16)
+  reason          String           @db.VarChar(500)
+  rationale       String           @default("") @db.VarChar(1000)
+  targetGoal      String           @default("") @db.VarChar(200)
+  patch           Json
+  baseline        Json
+  projected       Json
+  observationDays Int              @default(7)
+  basePlanVersion Int?
+  appliedVersion  Int?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  decidedAt       DateTime?
+  expiresAt       DateTime
+  evaluation      AgentEvaluation?
+
+  @@index([profileId, status])
+  @@index([profileId, createdAt])
+}
+
+model AgentEvaluation {
+  id              String        @id @default(cuid())
+  profileId       String
+  proposalId      String        @unique
+  status          String        @default("pending") @db.VarChar(16)
+  observationDays Int           @default(7)
+  dueAt           DateTime
+  baseline        Json?
+  result          Json?
+  verdict         String?       @db.VarChar(32)
+  summary         String?       @db.VarChar(500)
+  evaluatedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  proposal        AgentProposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, status])
+}
+
+model AgentMemory {
+  id          String    @id @default(cuid())
+  profileId   String
+  kind        String    @db.VarChar(16)
+  value       String    @db.VarChar(120)
+  label       String    @default("") @db.VarChar(200)
+  layer       String    @default("long") @db.VarChar(10)
+  status      String    @default("active") @db.VarChar(12)
+  source      String    @default("user") @db.VarChar(12)
+  evidence    String    @default("") @db.VarChar(500)
+  expiresAt   DateTime?
+  confirmedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([profileId, status, kind])
+  @@index([profileId, createdAt])
+}

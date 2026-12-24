@@ -102,6 +102,7 @@ export function AccountPanel({ data, loading, onChanged, compact = false }: Acco
     setError(null);
     try {
       await signOut({ redirect: false });
+      await fetch("/api/demo-session", { method: "DELETE" }).catch(() => null);
       closeDialog();
       onChanged();
     } catch {

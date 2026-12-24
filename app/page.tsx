@@ -9,6 +9,8 @@ import { AccountPanel } from "@/components/account-panel";
 import { AuthCheckingScreen, AuthScreen } from "@/components/auth-screen";
 import { CitationText } from "@/components/citation-text";
 import { ProfilePrompt } from "@/components/profile-prompt";
+import { ProposalJumpButton } from "@/components/proposal-jump-button";
+import { ReviewEvaluations } from "@/components/review-evaluations";
 import { SourceDrawer, type SourceDrawerItem } from "@/components/source-drawer";
 import { TrainingStartButton } from "@/components/training-start-button";
 import { Button } from "@/components/ui/button";
@@ -313,11 +315,14 @@ function ReviewPanel({ data, loading }: { data?: DashboardData; loading: boolean
         )}
         {data.demo && <p className="chart-note">以上为演示数据，仅用于展示复盘结构。</p>}
       </section>
-      <section className="assistant-card">
-        <div className="assistant-head"><span className="assistant-spark"><Leaf size={17} /></span><strong>下周想调整什么？</strong><small>一起商量</small></div>
-        <p>记录少的时候，先看看发生了什么，不急着改目标。</p>
-        <Button className="mt-2 w-full" variant="secondary" onClick={() => useHealthStore.getState().setPage("coach")}>去聊聊 <ChevronRight size={15} /></Button>
-      </section>
+      <div className="review-side">
+        <section className="assistant-card">
+          <div className="assistant-head"><span className="assistant-spark"><Leaf size={17} /></span><strong>下周想调整什么？</strong><small>一起商量</small></div>
+          <p>记录少的时候，先看看发生了什么，不急着改目标。</p>
+          <Button className="mt-2 w-full" variant="secondary" onClick={() => useHealthStore.getState().setPage("coach")}>去聊聊 <ChevronRight size={15} /></Button>
+        </section>
+        <ReviewEvaluations />
+      </div>
     </div>
   </>;
 }
@@ -735,6 +740,15 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
   const orderedThreads = React.useMemo(() => [...threads].sort((a, b) => b.updatedAt - a.updatedAt), [threads]);
   const activeThread = threads.find((thread) => thread.id === activeThreadId) ?? threads[0] ?? null;
   const messages = activeThread?.messages ?? EMPTY_CHAT_MESSAGES;
+  // Only the newest answer that filed a proposal carries the jump button, so one fur badge is on screen at most.
+  const proposalMessageId = React.useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role !== "assistant" || message.failed || !message.meta) continue;
+      if (message.meta.trace.steps.some((step) => step.tools.some((tool) => tool.name === "proposePlanUpdate" && tool.status === "ok"))) return message.id;
+    }
+    return null;
+  }, [messages]);
 
   React.useEffect(() => {
     if (!storageKey) return;
@@ -1252,6 +1266,9 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
               const parsed = message.role === "assistant" && !message.failed ? splitAnswer(message.content) : { body: message.content, urls: [] as string[] };
               const citations = message.role === "assistant" && !message.failed && !message.meta ? citationsFor(message.content) : [];
               const evidence = message.role === "assistant" && !message.failed ? message.meta?.sources ?? [] : [];
+              const showEvidence = message.role === "assistant" && !message.failed && Boolean(message.meta) && message.id !== streamingMessageId;
+              const showSpeak = message.role === "assistant" && !message.failed && Boolean(message.content.trim()) && message.id !== streamingMessageId;
+              const showJump = message.id === proposalMessageId;
               return (
                 <div className={`message ${message.role === "user" ? "user" : "bot"}${message.failed ? " failed" : ""}`} key={message.id}>
                   {parsed.body
@@ -1278,20 +1295,23 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
                       ))}
                     </div>
                   )}
-                  {message.role === "assistant" && !message.failed && message.meta && message.id !== streamingMessageId && (
-                    <AssistantEvidence message={message} onOpen={setDrawerSource} />
-                  )}
-                  {message.role === "assistant" && !message.failed && message.content.trim() && message.id !== streamingMessageId && (
-                    <button
-                      type="button"
-                      className={`message-speak${speakingId === message.id ? " is-speaking" : ""}`}
-                      aria-label={speakingId === message.id ? "停止朗读这条回答" : "朗读这条回答"}
-                      aria-pressed={speakingId === message.id}
-                      onClick={() => toggleSpeak(message)}
-                    >
-                      {speakingId === message.id ? <Square size={9} aria-hidden="true" /> : <Volume2 size={11} aria-hidden="true" />}
-                      <span>{speakingId === message.id ? "停止" : "朗读"}</span>
-                    </button>
+                  {(showEvidence || showSpeak || showJump) && (
+                    <div className={`message-tail${showJump ? " has-proposal" : ""}`}>
+                      {showEvidence && <AssistantEvidence message={message} onOpen={setDrawerSource} />}
+                      {showSpeak && (
+                        <button
+                          type="button"
+                          className={`message-speak${speakingId === message.id ? " is-speaking" : ""}`}
+                          aria-label={speakingId === message.id ? "停止朗读这条回答" : "朗读这条回答"}
+                          aria-pressed={speakingId === message.id}
+                          onClick={() => toggleSpeak(message)}
+                        >
+                          {speakingId === message.id ? <Square size={9} aria-hidden="true" /> : <Volume2 size={11} aria-hidden="true" />}
+                          <span>{speakingId === message.id ? "停止" : "朗读"}</span>
+                        </button>
+                      )}
+                      {showJump && <ProposalJumpButton />}
+                    </div>
                   )}
                   {message.failed && (message.retry || message.reaction) && message.failure?.retryable !== false && (
                     <button type="button" className="chat-retry" onClick={() => void send(message.retry ?? "", { appendUser: false, reaction: message.reaction })} disabled={pending}>重新发送</button>

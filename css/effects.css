@@ -143,10 +143,10 @@
 .hero-eyebrow {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  color: #7d664d;
-  font-size: 11px;
+  gap: 8px;
+  margin: 14px 0 0;
+  color: #616f65;
+  font-size: 10.5px;
   letter-spacing: .03em;
 }
 
@@ -154,12 +154,12 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 9px;
-  border: 1px solid #dfe9d7;
+  padding: 0;
+  border: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, .66);
-  color: #4f7058;
-  font-weight: 700;
+  background: none;
+  color: #56705d;
+  font-weight: 600;
 }
 
 .hero-live i {
@@ -174,10 +174,10 @@
   margin: 0;
   color: #2b3c30;
   font-family: "Lemi XiaoYu", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  font-size: 40px;
+  font-size: 45.4px;
   font-weight: 400;
-  line-height: 1.34;
-  letter-spacing: -.5px;
+  line-height: 1.24;
+  letter-spacing: -.7px;
   width: fit-content;
   max-width: 100%;
   perspective: 760px;
@@ -212,8 +212,8 @@
 
 .hero-sub {
   max-width: 440px;
-  margin: 10px 0 0;
-  color: #667568;
+  margin: 12px 0 0;
+  color: #5c6c60;
   font-size: 13px;
   line-height: 1.8;
 }
@@ -222,15 +222,15 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 20px;
+  gap: 14px;
+  margin-top: 22px;
 }
 
 .hero-garden .hero-record {
-  min-height: 44px;
-  padding: 0 22px;
+  min-height: 46px;
+  padding: 0 24px;
   font-family: "Lemi XiaoYu", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 400;
   letter-spacing: .01em;
   transform-origin: 50% 100%;
@@ -241,13 +241,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 42px;
+  height: 46px;
   padding: 0 7px;
   border: 0;
   background: none;
-  color: #4f6f57;
+  color: #566f5e;
   font-family: "Lemi XiaoYu", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 400;
   transform-origin: 50% 100%;
   transition: color .2s ease, transform .34s cubic-bezier(.22, 1, .36, 1);
@@ -280,16 +280,17 @@
 .hero-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 22px;
-  margin-top: 22px;
-  padding-top: 16px;
+  gap: 28px;
+  margin-top: 24px;
+  padding-top: 18px;
   border-top: 1px solid rgba(85, 118, 89, .15);
 }
 
 .hero-fact {
   display: flex;
-  align-items: baseline;
-  gap: 5px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
   color: #718074;
   font-size: 10px;
   white-space: nowrap;
@@ -297,10 +298,15 @@
 
 .hero-fact b {
   color: #3c5a45;
-  font-size: 17px;
+  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -.4px;
+  letter-spacing: -.8px;
   font-variant-numeric: tabular-nums;
+}
+
+.hero-fact span {
+  color: #5f6f63;
+  font-size: 10.5px;
 }
 
 .hero-energy {
@@ -342,7 +348,7 @@
   justify-content: center;
   gap: 1px;
   color: #2f4a38;
-  font-size: clamp(30px, 2.7vw, 39px);
+  font-size: clamp(34px, 3vw, 44px);
   font-weight: 600;
   line-height: 1;
   letter-spacing: -1.8px;
@@ -366,7 +372,7 @@
 }
 
 .hero-energy .kcal-label {
-  color: #7a897d;
+  color: #6a7970;
   font-size: 10px;
   line-height: 1.4;
   letter-spacing: .08em;
@@ -384,7 +390,7 @@
 
 .hero-energy .kcal-number b {
   color: #2f4937;
-  font-size: clamp(28px, 2.3vw, 34px);
+  font-size: clamp(24px, 2vw, 30px);
   font-weight: 600;
   line-height: 1.12;
   letter-spacing: -1.2px;
@@ -409,7 +415,7 @@
 .hero-energy .remain {
   max-width: 224px;
   margin: 5px 0 0;
-  color: #6f8074;
+  color: #637367;
   font-size: 10.5px;
   line-height: 1.65;
 }
@@ -432,7 +438,7 @@
 .hero-energy .macro-line {
   grid-template-columns: 38px minmax(0, 1fr) auto;
   gap: 8px;
-  color: #687a6d;
+  color: #5f7064;
   font-size: 9.5px;
 }
 
@@ -442,7 +448,7 @@
 }
 
 .hero-energy .macro-line b {
-  color: #637568;
+  color: #586a5e;
   font-size: 9px;
 }
 
@@ -3237,6 +3243,44 @@ body.companion-dragging {
 }
 
 .message-speak svg { stroke-width: 2.2; }
+
+/* ── jump from the chat answer to the pending proposal ── */
+
+.message-tail.has-proposal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(160px, 46%, 210px);
+  grid-template-areas:
+    "evidence evidence"
+    "speak jump";
+  align-items: end;
+  column-gap: 12px;
+}
+
+.message-tail.has-proposal .assistant-evidence {
+  grid-area: evidence;
+  min-width: 0;
+}
+
+.message-tail.has-proposal .message-speak {
+  grid-area: speak;
+  justify-self: start;
+}
+
+.proposal-jump {
+  margin: 12px 0 4px;
+}
+
+.message-tail.has-proposal .proposal-jump {
+  grid-area: jump;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.proposal-jump button:focus-visible {
+  outline: 2px solid var(--nb-ink);
+  outline-offset: 4px;
+}
 
 .chat-aside .info-panel {
   padding: 16px 17px;

@@ -301,6 +301,7 @@ async function askAdjustmentModel(input: AdjustmentChatInput): Promise<Adjustmen
     stopWhen: stepCountIs(4),
     maxOutputTokens: 500,
     temperature: 0.3,
+    abortSignal: AbortSignal.timeout(30000),
   });
 
   return {

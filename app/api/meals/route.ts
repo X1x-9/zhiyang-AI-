@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getPrisma } from "@/lib/prisma";
 import { addDemoMeal, chinaDayRange, listDemoMeals } from "@/lib/demo-data";
+import { fireAgentEvent } from "@/lib/agent-events";
 import { IdentityError, resolveIdentity } from "@/lib/identity";
 import { nutritionTotals } from "@/lib/meal-nutrition";
 
@@ -91,6 +92,7 @@ export async function POST(request: Request) {
       status: parsed.data.status,
       eatenAt: parsed.data.eatenAt,
     });
+    if (meal.status === "CONFIRMED") fireAgentEvent(identity, "MEAL_CONFIRMED");
     return NextResponse.json({ meal, demo: true }, { status: 201 });
   }
 
@@ -113,6 +115,7 @@ export async function POST(request: Request) {
         status: parsed.data.status ?? "PENDING",
       },
     });
+    if (meal.status === "CONFIRMED") fireAgentEvent(identity, "MEAL_CONFIRMED");
     return NextResponse.json({ meal, demo: false }, { status: 201 });
   } catch (error) {
     console.error("MEALS POST ERROR", error);

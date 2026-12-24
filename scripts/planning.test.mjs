@@ -218,20 +218,67 @@ test("500 组场景的候选和最终菜单同时符合全部已知限制，失�
   assert.equal(generated + blocked, 500);
   assert.ok(generated > 425 && blocked > 0);
 });
-test("预算不足和单价缺失不可伪造，个人单价优先", () => {
+test("预算不足不伪造，缺价用通用估算价兜底，个人单价优先", () => {
   const p = base({ budget: "1" });
   assert.match(make(p).diet.notice, /超过每日上限/);
   const edits = [{ index: 0, label: "早餐", title: "燕麦", detail: "", swap: "" }];
   const custom = base({}, { scene: "home" });
-  assert.match(planMenu(custom, null, { edits }).decision.notice, /价格/);
+  const fallback = planMenu(custom, null, { edits });
+  assert.equal(fallback.decision.notice, "");
+  assert.equal(fallback.meals[0].portions[0].source, "generic");
+  assert.ok(fallback.meals[0].sources.includes("generic"));
+  assert.equal(fallback.meals[0].portions[0].cost, 1.1);
   custom.dining.prices["home-oats"] = 12;
   const res = planMenu(custom, null, { edits });
   assert.equal(res.decision.notice, "");
   assert.ok(res.meals[0].sources.includes("own"));
   assert.equal(res.meals[0].portions[0].cost, 1.32);
-  custom.budget = "";
   custom.dining.prices = {};
-  assert.equal(planMenu(custom, null, { edits }).meals[0].cost, null);
+  assert.equal(planMenu(custom, null, { edits }).meals[0].portions[0].source, "generic");
+});
+test("爬虫没覆盖的价格按 近期/全国中位/内置参考/通用估算 补齐，不空着", async () => {
+  for (const [id, quote] of Object.entries(priceList)) assert.equal(typeof quote.price, "number", id + " 缺少参考或通用价");
+  const pt = require("../lib/price-tools.ts");
+  const book = {
+    area: "成都市", date: "2026-12-17", source: "测试来源", url: "https://example.com", checked: now.toISOString(),
+    values: { "home-pork": 12, "home-rice": 2.5, "home-egg": 5.5 },
+    recent: { "home-rice": "2026-12-01" },
+    fallback: { "home-egg": { kind: "national", areas: 12, date: "2026-12-23" } },
+  };
+  const result = pt.regionalResultFromBook("成都", "四川", book, ["猪肉", "粳米", "鸡蛋", "苹果", "三文鱼", "不存在的食材"]);
+  assert.equal(result.status, "OK");
+  assert.deepEqual(result.items.map(i => [i.origin, i.id]), [
+    ["regional", "home-pork"], ["recent", "home-rice"], ["national", "home-egg"],
+    ["reference", "home-apple"], ["generic", "home-salmon"],
+  ]);
+  assert.equal(result.items.find(i => i.id === "home-salmon").price, 45);
+  assert.equal(result.items.find(i => i.id === "home-egg").asOf, "2026-12-23");
+  assert.equal(result.missing.length, 1);
+  assert.match(result.note, /只有「当地公告价」/);
+  const stale = pt.regionalResultFromBook("成都", "四川", { ...book, stale: true, recent: undefined, fallback: undefined }, ["猪肉"]);
+  assert.equal(stale.items[0].origin, "recent");
+  assert.equal(stale.stale, true);
+  assert.match(stale.note, /超出时效/);
+  const mk = market => planMenu(base({ budget: "" }, { scene: "home" }), null, {
+    market, edits: [{ index: 1, label: "午餐", title: "猪里脊", detail: "", swap: "" }],
+  });
+  const nationalBook = { ...book, values: { "home-pork": 12 }, recent: undefined, fallback: { "home-pork": { kind: "national", areas: 12, date: "2026-12-23" } } };
+  assert.equal(mk(nationalBook).meals[1].portions[0].source, "national");
+  assert.equal(mk(nationalBook).meals[1].portions[0].unitPrice, 12);
+  assert.equal(mk({ ...nationalBook, stale: true }).meals[1].portions[0].source, "national");
+  assert.equal(mk({ ...book, stale: true, recent: undefined, fallback: undefined }).meals[1].portions[0].source, "recent");
+  const uncovered = await pt.getRegionalFoodPrices("成都", ["三文鱼"]);
+  assert.equal(uncovered.status, "OK");
+  assert.equal(uncovered.items[0].origin, "generic");
+  assert.equal(uncovered.missing.length, 0);
+  const { pricesFor } = require("../lib/retail-crawler.ts");
+  const filled = await pricesFor("成都");
+  assert.ok(filled && filled.fallback && Object.keys(filled.fallback).length > 0);
+  const [fillId, meta] = Object.entries(filled.fallback)[0];
+  assert.equal(meta.kind, "national");
+  assert.ok(meta.areas >= 2 && meta.date);
+  assert.equal(filled.fallback["home-salmon"], undefined);
+  assert.equal(typeof filled.values[fillId], "number");
 });
 test("有记录的情况下才影响蛋白质排序，不把缺失记录当作未进食", () => {
   const p = base();
@@ -639,5 +686,238 @@ test("RAG 生成评测打分：要点命中、引用有据、无效引用与拒�
   assert.equal(g.looksLikeRefusal("知识库没有相关资料，无法确认。"), true);
   assert.equal(g.looksLikeRefusal("建议每天食盐不超过5克。"), false);
   assert.equal(g.rate([true, false, true, true]), 0.75);
+});
+test("Agent 状态快照与依从性分析：只用已确认记录，区分已证实与待确认", () => {
+  const { buildAgentStateSnapshot } = require("../lib/agent-state.ts");
+  const { analyzePlanAdherence } = require("../lib/agent-adherence.ts");
+  const profile = base({ city: "重庆市", budget: "30" });
+  const plan = make(profile);
+  const meal = (hoursAgo, mealType, kcal, proteinG) => ({
+    title: "测试餐", mealType, eatenAt: new Date(now.getTime() - hoursAgo * 3600000),
+    kcal, proteinG, carbsG: 60, fatG: 15,
+  });
+  const meals = [
+    meal(2, "LUNCH", 600, 22), meal(6, "BREAKFAST", 600, 20),
+    meal(26, "LUNCH", 600, 22), meal(30, "BREAKFAST", 600, 20),
+  ];
+  const dayKey = hoursAgo => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date(now.getTime() - hoursAgo * 3600000));
+  const workouts = [
+    { dateKey: dayKey(2), sessionKey: "a", title: "全身力量", minutes: 25, steps: [true, true], completedAt: new Date(now.getTime() - 3600000).toISOString() },
+    { dateKey: dayKey(26), sessionKey: "b", title: "快走", minutes: 25, steps: [true, false], completedAt: null },
+  ];
+  const weights = [
+    { id: "w1", dateKey: dayKey(0), kg: 62.5, note: "" },
+    { id: "w2", dateKey: dayKey(24 * 10), kg: 63.5, note: "" },
+  ];
+  const snapshot = buildAgentStateSnapshot({
+    profile, plan, meals, workouts, weights,
+    feedback: { removed: [{ food: "燕麦", count: 2 }], campusChoices: 1 },
+    price: { area: "重庆市", date: "2026-12-03", source: "重庆市发展改革委" },
+    now,
+  });
+  assert.equal(snapshot.plan.plannedSessions, plan.movement.sessions.length);
+  assert.equal(snapshot.meals.summary.recordCount, 4);
+  assert.equal(snapshot.meals.summary.completeDayCount, 2);
+  assert.equal(snapshot.meals.summary.avgProteinPerCompleteDay, 42);
+  assert.equal(snapshot.workouts.records, 2);
+  assert.equal(snapshot.workouts.completedSessions, 1);
+  assert.equal(snapshot.workouts.partialSessions, 1);
+  assert.equal(snapshot.workouts.recordedDays, 2);
+  assert.equal(snapshot.weights.latest.kg, 62.5);
+  assert.equal(snapshot.weights.change7d, -1);
+  assert.equal(snapshot.behavior.replacedFoods[0].food, "燕麦");
+  assert.equal(snapshot.price.area, "重庆市");
+  assert.ok(snapshot.notes.some(n => n.includes("未打卡不视为没运动")));
+  const analysis = analyzePlanAdherence(snapshot);
+  const codes = analysis.issues.map(i => i.code);
+  assert.ok(codes.includes("protein_below_reference"));
+  assert.ok(codes.includes("workout_completion_low"));
+  assert.ok(codes.includes("repeated_food_replacement"));
+  const protein = analysis.issues.find(i => i.code === "protein_below_reference");
+  assert.equal(protein.confidence, "needs_confirmation");
+  assert.ok(protein.evidence.includes("未记录"));
+  assert.equal(analysis.issues.find(i => i.code === "repeated_food_replacement").confidence, "confirmed");
+  const low = analysis.issues.find(i => i.code === "workout_completion_low");
+  assert.equal(low.confidence, "needs_confirmation");
+  assert.ok(low.evidence.includes("未打卡"));
+});
+test("依从性分析：没有记录或没有打卡时不下负面结论", () => {
+  const { buildAgentStateSnapshot } = require("../lib/agent-state.ts");
+  const { analyzePlanAdherence } = require("../lib/agent-adherence.ts");
+  const profile = base({ city: "重庆市", budget: "30" });
+  const plan = make(profile);
+  const empty = buildAgentStateSnapshot({ profile, plan, meals: [], workouts: [], weights: [], now });
+  const analysis = analyzePlanAdherence(empty);
+  const codes = analysis.issues.map(i => i.code);
+  assert.ok(codes.includes("meal_logging_sparse"));
+  assert.ok(codes.includes("workout_logging_absent"));
+  assert.ok(!codes.includes("workout_completion_low"));
+  assert.ok(!codes.includes("protein_below_reference"));
+  const absent = analysis.issues.find(i => i.code === "workout_logging_absent");
+  assert.equal(absent.confidence, "needs_confirmation");
+  assert.ok(absent.evidence.includes("未打卡不等于没运动"));
+  const noProfile = buildAgentStateSnapshot({ profile: null, plan: null, meals: [], workouts: [], weights: [], now });
+  assert.deepEqual(analyzePlanAdherence(noProfile).issues.map(i => i.code), ["no_profile"]);
+});
+test("方案模拟器：超预算被结构化拒绝，合规方案通过并计算差异", () => {
+  const { simulatePlanChange } = require("../lib/agent-simulator.ts");
+  const market = require("../content/retail-prices.json")["重庆"];
+  const profile = base({ city: "重庆市", budget: "30" });
+  const baseline = make(profile, { market });
+  const tight = simulatePlanChange(profile, { budget: "1" }, { market, now, baselinePlan: baseline });
+  assert.equal(tight.status, "failed");
+  assert.equal(tight.failures[0].code, "BUDGET_OVER");
+  assert.equal(tight.plan, null);
+  const ok = simulatePlanChange(profile, { minutes: "25", days: "2" }, { market, now, baselinePlan: baseline });
+  assert.equal(ok.status, "passed");
+  assert.equal(ok.failures.length, 0);
+  assert.equal(ok.metrics.plannedSessions, 2);
+  assert.equal(ok.metrics.weeklyMinutes, 50);
+  assert.ok(ok.metrics.dailyCost !== null && ok.metrics.dailyCost <= 30);
+  assert.equal(ok.diff.plannedSessions, -1);
+  assert.equal(ok.diff.weeklyMinutes, -25);
+  assert.ok(ok.plan);
+  const bad = simulatePlanChange(profile, { minutes: "99" }, { market, now });
+  assert.equal(bad.status, "failed");
+  assert.equal(bad.failures[0].code, "INVALID_PATCH");
+});
+test("最多 3 轮重规划：第 3 个候选才通过时返回它", () => {
+  const { runSimulationAttempts, MAX_SIMULATION_ATTEMPTS } = require("../lib/agent-simulator.ts");
+  const market = require("../content/retail-prices.json")["重庆"];
+  const profile = base({ city: "重庆市", budget: "30" });
+  assert.equal(MAX_SIMULATION_ATTEMPTS, 3);
+  const batch = runSimulationAttempts(profile, [{ budget: "1" }, { budget: "2" }, { budget: "30" }, { budget: "40" }], { market, now });
+  assert.equal(batch.evaluated, 3);
+  assert.equal(batch.attempts.length, 3);
+  assert.equal(batch.attempts[0].result.status, "failed");
+  assert.equal(batch.attempts[1].result.status, "failed");
+  assert.equal(batch.passed?.status, "passed");
+  assert.deepEqual(batch.passed?.patch, { budget: "30" });
+  const none = runSimulationAttempts(profile, [{ budget: "1" }, { budget: "2" }, { budget: "3" }], { market, now });
+  assert.equal(none.evaluated, 3);
+  assert.equal(none.passed, null);
+});
+test("模拟与执行一致：保留历史修订（取消加餐/额外忌口）时预测等于正式生成", () => {
+  const { buildPlan } = require("../lib/plan-engine.ts");
+  const { simulatePlanChange, metricsFromPlan, applyProfilePatch, proposalDirective } = require("../lib/agent-simulator.ts");
+  const market = require("../content/retail-prices.json")["重庆"];
+  const profile = base({ city: "重庆市", budget: "30" });
+  const first = make(profile, { market });
+  const revisionDirective = { summary: "取消加餐并避开鸡肉", notes: [], diet: { style: null, removeSnack: true, extraAvoid: "鸡肉", meals: [] }, movement: null };
+  const baseline = buildPlan(profile, 1, now, { market, previousPlan: first, revisionDirective });
+  assert.equal(baseline.diet.meals.length, 3);
+  const result = simulatePlanChange(profile, { minutes: "15" }, { market, now, baselinePlan: baseline, baselineProfile: profile });
+  assert.equal(result.status, "passed");
+  assert.equal(result.metrics.meals.length, 3);
+  assert.equal(result.diff.weeklyMinutes, -30);
+  const patched = applyProfilePatch(profile, { minutes: "15" });
+  const reference = buildPlan(patched, 2, now, { market, previousPlan: baseline, revisionDirective: proposalDirective(patched, "确认") });
+  const refMetrics = metricsFromPlan(reference);
+  assert.equal(result.metrics.meals.length, refMetrics.meals.length);
+  assert.equal(result.metrics.dailyCost, refMetrics.dailyCost);
+  assert.equal(result.metrics.plannedSessions, refMetrics.plannedSessions);
+  assert.equal(result.metrics.weeklyMinutes, refMetrics.weeklyMinutes);
+});
+test("待确认建议：演示身份不保存，登录用户才会写入 pending（不直接改计划）", async () => {
+  const { proposePlanUpdate, AgentProposalError } = require("../lib/agent-proposal.ts");
+  await assert.rejects(
+    () => proposePlanUpdate({ kind: "demo", sessionId: "s1", displayName: "测试" }, { patch: { days: "2" }, reason: "时间不足" }),
+    error => error instanceof AgentProposalError && error.code === "DEMO_UNSUPPORTED",
+  );
+});
+test("权限边界：补丁只允许四个策略字段，Agent 工具里没有确认/启用/删除类操作", async () => {
+  const { proposePlanUpdate, AgentProposalError } = require("../lib/agent-proposal.ts");
+  const fakeUser = { kind: "user", userId: "u1", profileId: "p1", displayName: "测试", email: "t@example.com" };
+  for (const patch of [{ avoid: "花生" }, { days: "2", equipment: [] }, { goal: "gain" }]) {
+    await assert.rejects(
+      () => proposePlanUpdate(fakeUser, { patch, reason: "测试" }),
+      error => error instanceof AgentProposalError && error.code === "INVALID_PATCH",
+    );
+  }
+  const { createAgentOpsTools } = require("../lib/agent-ops-tools.ts");
+  const names = Object.keys(createAgentOpsTools(fakeUser));
+  assert.deepEqual(names.sort(), [
+    "analyzePlanAdherence", "detectBehaviorPatterns", "evaluatePreviousAdjustment", "generateAdjustmentCandidates",
+    "getUserState", "getWorkoutHistory", "proposePlanUpdate", "simulatePlanChanges", "validatePlanConstraints",
+  ].sort());
+  assert.ok(!names.some(n => /confirm|activate|delete|apply|save|reset/i.test(n)));
+});
+test("Agent 操作工具：演示身份可用只读快照/依从性，写建议被拒", async () => {
+  const { createAgentOpsTools } = require("../lib/agent-ops-tools.ts");
+  const tools = createAgentOpsTools({ kind: "demo", sessionId: "ops-" + Date.now(), displayName: "测试" });
+  const state = await execute(tools.getUserState, {});
+  assert.equal(state.demo, true);
+  assert.ok(state.notes.some(n => n.includes("未打卡")));
+  const adherence = await execute(tools.analyzePlanAdherence, {});
+  assert.ok(Array.isArray(adherence.issues));
+  const patterns = await execute(tools.detectBehaviorPatterns, {});
+  assert.ok(Array.isArray(patterns.replacedFoods));
+  const history = await execute(tools.getWorkoutHistory, { days: 7 });
+  assert.ok(Array.isArray(history.records));
+  const previous = await execute(tools.evaluatePreviousAdjustment, {});
+  assert.equal(previous.status, "DEMO_UNSUPPORTED");
+  const proposal = await execute(tools.proposePlanUpdate, { patch: { days: "2" }, reason: "时间不足" });
+  assert.equal(proposal.status, "REJECTED");
+  assert.equal(proposal.error, "DEMO_UNSUPPORTED");
+  assert.equal((await execute(tools.simulatePlanChanges, { patch: { days: "2" } })).status, "NO_PROFILE");
+  assert.equal((await execute(tools.validatePlanConstraints, {})).status, "NO_PROFILE");
+  assert.equal((await execute(tools.generateAdjustmentCandidates, {})).status, "NO_PROFILE");
+});
+test("Agent 事件评估：只对值得干预的事件触发，且不把未打卡当没运动", () => {
+  const { assessAgentEvent } = require("../lib/agent-events.ts");
+  const { buildAgentStateSnapshot } = require("../lib/agent-state.ts");
+  const profile = base({ city: "重庆市", budget: "30" });
+  const plan = make(profile);
+  const empty = buildAgentStateSnapshot({ profile, plan, meals: [], workouts: [], weights: [], now });
+  assert.equal(assessAgentEvent("MEAL_CONFIRMED", empty).triggered, false);
+  const workout = assessAgentEvent("WORKOUT_UPDATED", empty);
+  assert.equal(workout.triggered, false);
+  assert.ok(workout.reason.includes("未打卡不等于没运动"));
+  assert.equal(assessAgentEvent("WEEK_COMPLETED", empty).triggered, true);
+  const dayKey = hoursAgo => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date(now.getTime() - hoursAgo * 3600000));
+  const withLow = buildAgentStateSnapshot({ profile, plan, meals: [], weights: [], now, workouts: [
+    { dateKey: dayKey(2), sessionKey: "a", title: "全身力量", minutes: 25, steps: [true, false], completedAt: null },
+  ] });
+  const low = assessAgentEvent("WORKOUT_UPDATED", withLow);
+  assert.equal(low.triggered, true);
+  assert.equal(low.confidence, "needs_confirmation");
+  assert.ok(low.issueCodes.includes("workout_completion_low"));
+});
+test("调整效果回看：用记录事实评估，无记录不下结论，不把降低目标当改善", () => {
+  const { summarizeAdjustmentOutcome } = require("../lib/agent-reflection.ts");
+  const baseInput = { observationDays: 7, projected: { metrics: { plannedSessions: 3, weeklyMinutes: 75 } }, baseline: { metrics: null } };
+  const actual = over => ({ completedSessions: 0, partialSessions: 0, records: 0, recordedDays: 0, completeMealDays: 0, avgProteinPerCompleteDay: null, ...over });
+  assert.equal(summarizeAdjustmentOutcome({ ...baseInput, actual: actual({}) }).verdict, "insufficient");
+  const achieved = summarizeAdjustmentOutcome({ ...baseInput, actual: actual({ records: 3, completedSessions: 3, recordedDays: 3, completeMealDays: 4, avgProteinPerCompleteDay: 70 }) });
+  assert.equal(achieved.verdict, "achieved");
+  assert.ok(achieved.summary.includes("3/3"));
+  assert.ok(achieved.note.includes("不等于健康效果"));
+  assert.equal(summarizeAdjustmentOutcome({ ...baseInput, actual: actual({ records: 2, completedSessions: 1 }) }).verdict, "partial");
+  assert.equal(summarizeAdjustmentOutcome({ ...baseInput, actual: actual({ records: 1, completedSessions: 0 }) }).verdict, "not_met");
+  const biweekly = summarizeAdjustmentOutcome({ ...baseInput, observationDays: 14, actual: actual({ records: 6, completedSessions: 3, recordedDays: 6 }) });
+  assert.equal(biweekly.verdict, "partial");
+  assert.ok(biweekly.summary.includes("3/6"));
+  assert.equal(biweekly.planned.expectedSessions, 6);
+  const budgetOnly = summarizeAdjustmentOutcome({
+    observationDays: 7, patch: { budget: "25" }, projected: { metrics: { plannedSessions: 3, weeklyMinutes: 75 } }, baseline: { metrics: null },
+    actual: actual({ completeMealDays: 3, avgProteinPerCompleteDay: 40 }), proteinLow: 80,
+  });
+  assert.equal(budgetOnly.verdict, "partial");
+  assert.ok(budgetOnly.summary.includes("无法验证预算目标"));
+});
+test("长期策略记忆：只允许策略类字段，禁用忌口/过敏类，演示身份只读为空", async () => {
+  const mem = require("../lib/agent-memory.ts");
+  assert.equal(mem.normalizeMemoryValue("minutes", "25").value, "25");
+  assert.ok("error" in mem.normalizeMemoryValue("allergy", "花生"));
+  assert.ok("error" in mem.normalizeMemoryValue("avoid", "花生"));
+  assert.ok("error" in mem.normalizeMemoryValue("minutes", "99"));
+  assert.ok("error" in mem.normalizeMemoryValue("budget", "abc"));
+  assert.equal(mem.defaultMemoryLabel("minutes", "25"), "训练时长偏好：25 分钟");
+  const demo = { kind: "demo", sessionId: "mem-demo", displayName: "测试" };
+  assert.deepEqual(await mem.listAgentMemories(demo), []);
+  await assert.rejects(
+    () => mem.createUserMemory(demo, { kind: "minutes", value: "25" }),
+    error => error instanceof mem.AgentMemoryError && error.code === "DEMO_UNSUPPORTED",
+  );
 });
 

@@ -258,8 +258,8 @@ export function DashboardHero({ data, water, waterLog, percent, onRecord, onProf
   const titleChars = Array.from(titleText);
 
   const handleTilt = (event: React.PointerEvent<HTMLDivElement>) => {
-    const stage = stageRef.current;
-    if (reduce || event.pointerType !== "mouse" || !stage) return;
+    const stage = event.currentTarget;
+    if (reduce || event.pointerType !== "mouse") return;
     if (!window.matchMedia("(hover: hover) and (min-width: 961px)").matches) return;
     const rect = stage.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width - 0.5;
@@ -272,11 +272,11 @@ export function DashboardHero({ data, water, waterLog, percent, onRecord, onProf
     stage.dataset.tilting = "true";
   };
 
-  const resetTilt = () => {
+  const resetTilt = (event: React.PointerEvent<HTMLDivElement>) => {
     rotateX.set(0);
     rotateY.set(0);
     scale.set(1);
-    if (stageRef.current) delete stageRef.current.dataset.tilting;
+    delete event.currentTarget.dataset.tilting;
   };
 
   return (
@@ -301,10 +301,6 @@ export function DashboardHero({ data, water, waterLog, percent, onRecord, onProf
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.58, ease }}
         >
-          <div className="hero-eyebrow">
-            <span className="hero-live"><i aria-hidden="true" />{data.demo ? "演示空间" : "今日空间"}</span>
-            <span>{data.dateLabel}</span>
-          </div>
           <h1 id="hero-greeting" className="hero-title-3d" aria-label={`${titleText}。`}>
             {titleChars.map((char, index) => (
               <span
@@ -333,6 +329,10 @@ export function DashboardHero({ data, water, waterLog, percent, onRecord, onProf
             <div className="hero-fact"><b>{data.mealsToday}</b><span>餐已确认</span></div>
             <div className="hero-fact"><b>{water.toLocaleString("zh-CN")}</b><span>ml / {data.waterGoal.toLocaleString("zh-CN")} ml 饮水</span></div>
             <div className="hero-fact"><b>{percent}%</b><span>热量目标进度</span></div>
+          </div>
+          <div className="hero-eyebrow">
+            <span className="hero-live"><i aria-hidden="true" />{data.demo ? "演示空间" : "今日空间"}</span>
+            <span>{data.dateLabel}</span>
           </div>
         </motion.div>
 

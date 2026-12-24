@@ -53,7 +53,7 @@ function createHealthToolSet({ onKnowledge }: HealthToolOptions = {}) {
       },
     }),
     getRegionalFoodPrices: tool({
-      description: "查询用户所在城市或省份最新一期公开的食材零售参考价，可按食材名筛选；未接入或未覆盖时如实返回，不得编造。价格是公示参考价，不是实时售价。",
+      description: "查询用户所在城市或省份最新一期公开的食材零售参考价，可按食材名筛选；当地公告未覆盖的会用近期采集价、全国中位价或内置参考/通用估算价补齐，每项 origin 标明来源，回答时须说明不是全部为当地公示价，不得编造。",
       inputSchema: z.object({ city: z.string().trim().min(2).max(30), items: z.array(z.string().trim().min(1).max(30)).max(30).optional() }),
       execute: async ({ city, items }) => getRegionalFoodPrices(city, items),
     }),
@@ -63,7 +63,7 @@ function createHealthToolSet({ onKnowledge }: HealthToolOptions = {}) {
       execute: async ({ city, item, days }) => getFoodPriceTrend(city, item, days ?? 30),
     }),
     findAffordableAlternatives: tool({
-      description: "在同类食材中按每 100 克蛋白质的估算成本寻找更便宜的替代（优先地区公示价，未覆盖用内置参考价）；属于估算参考。",
+      description: "在同类食材中按每 100 克蛋白质的估算成本寻找更便宜的替代（优先当地公告价，未覆盖时用全国近期采集中位价或内置参考价）；属于估算参考。",
       inputSchema: z.object({ city: z.string().trim().min(2).max(30), item: z.string().trim().min(1).max(30), limit: z.number().int().min(1).max(8).optional() }),
       execute: async ({ city, item, limit }) => findAffordableAlternatives(city, item, limit ?? 4),
     }),

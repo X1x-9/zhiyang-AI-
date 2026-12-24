@@ -5,13 +5,14 @@ import { mealCatalog, priceList, type MealKind, type Part, type PriceSource, typ
 import type { PlanMealSummary } from "./plan-context";
 import type { DietSlot, SpaceProfile, SpaceTargets } from "./space";
 
+export type PriceOrigin = PriceSource | "regional" | "recent" | "national";
 export type PlannedSlot = DietSlot & {
   recipeId: string;
   cost: number | null;
   energy: number | null;
   protein: number | null;
-  sources: (PriceSource | "regional")[];
-  portions: { name: string; grams: number; cost: number | null; source?: PriceSource | "regional"; unitPrice?: number | null }[];
+  sources: PriceOrigin[];
+  portions: { name: string; grams: number; cost: number | null; source?: PriceOrigin; unitPrice?: number | null }[];
 };
 export type MenuOption = {
   id: string;
@@ -85,7 +86,10 @@ function portion(p: Part, scale: number, profile: SpaceProfile, market?: PriceBo
   const personal = profile.dining?.prices[p.id];
   const regional = priceFor(market ?? undefined, p.id);
   const price = personal ?? regional ?? quote.price;
-  const source: PriceSource | "regional" = personal !== undefined ? "own" : regional !== undefined ? "regional" : quote.source;
+  // Regional values are refined by provenance: national fallback for uncovered items,
+  // recent crawl for items carried over from an earlier announcement or an outdated book.
+  const source: PriceOrigin = personal !== undefined ? "own" : regional !== undefined ?
+    market?.fallback?.[p.id] ? "national" : market?.stale || market?.recent?.[p.id] ? "recent" : "regional" : quote.source;
   const campus = p.id.startsWith("campus-");
   const fixedPortion = ["campus-bun", "campus-egg", "campus-drink", "home-yogurt", "home-milk"].includes(p.id);
   const grams = fixedPortion ? p.grams * Math.max(1, Math.round(scale)) :

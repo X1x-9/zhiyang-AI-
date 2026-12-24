@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fireAgentEvent } from "@/lib/agent-events";
 import { z } from "zod";
 import { IdentityError, resolveIdentity, type Identity } from "@/lib/identity";
 import { patchWeightEntry, removeWeightEntry, syncProfileWeight } from "@/lib/weight-store";
@@ -51,6 +52,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     } catch (error) {
       console.error("WEIGHT PROFILE SYNC ERROR", error);
     }
+    fireAgentEvent(identity, "WEIGHT_UPDATED");
     return NextResponse.json({ entry, demo: identity.kind === "demo" });
   } catch (error) {
     console.error("WEIGHT PATCH ERROR", error);

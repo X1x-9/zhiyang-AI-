@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fireAgentEvent } from "@/lib/agent-events";
 import { z } from "zod";
 import { getPrisma } from "@/lib/prisma";
 import { deleteDemoMeal, updateDemoMeal } from "@/lib/demo-data";
@@ -58,6 +59,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (identity.kind === "demo") {
     const meal = updateDemoMeal(identity.sessionId, id, parsed.data);
     if (!meal) return NextResponse.json({ error: "NOT_FOUND", message: "没有找到这条记录。" }, { status: 404 });
+    if (meal.status === "CONFIRMED") fireAgentEvent(identity, "MEAL_CONFIRMED");
     return NextResponse.json({ meal, demo: true });
   }
 
@@ -87,6 +89,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "NOT_FOUND", message: "没有找到这条记录。" }, { status: 404 });
     }
     const meal = await prisma.mealRecord.findFirst({ where: { id, profileId: identity.profileId } });
+    if (meal?.status === "CONFIRMED") fireAgentEvent(identity, "MEAL_CONFIRMED");
     return NextResponse.json({ meal, demo: false });
   } catch (error) {
     console.error("MEAL PATCH ERROR", error);

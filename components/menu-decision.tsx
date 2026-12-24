@@ -3,8 +3,16 @@
 import * as React from "react";
 import { Check, ChevronDown, CircleAlert, ReceiptText, ArrowUpRight } from "lucide-react";
 import { beanReference, priceSources } from "@/lib/meal-catalog";
-import { costLabel, type DietDecision } from "@/lib/meal-planner";
-import type { MenuOption } from "@/lib/meal-planner";
+import { costLabel, type DietDecision, type MenuOption, type PriceOrigin } from "@/lib/meal-planner";
+
+function portionTag(source: PriceOrigin | undefined, cost: number | null, market?: DietDecision["market"]) {
+  if (cost === null || !source) return "";
+  if (source === "own") return "（手填）";
+  if (source === "regional") return market ? "（" + market.area + "）" : "";
+  if (source === "recent") return market ? "（" + market.area + "近期）" : "（近期采集）";
+  if (source === "national") return "（全国中位）";
+  return "";
+}
 
 function OptionBreakdown({ selected, market }: { selected: MenuOption; market?: DietDecision["market"] }) {
   const sources = Array.from(new Set(selected.meals.flatMap(m => m.sources)));
@@ -14,8 +22,7 @@ function OptionBreakdown({ selected, market }: { selected: MenuOption; market?: 
       <dl>
         {selected.meals.map(meal => <div key={meal.label}>
           <dt>{meal.label}</dt>
-          <dd>{meal.portions.map(p => p.name + " " + costLabel(p.cost) +
-            (p.source === "regional" && market ? "（" + market.area + "）" : p.source === "own" && p.cost !== null ? "（手填）" : "")).join(" ＋ ")}</dd>
+          <dd>{meal.portions.map(p => p.name + " " + costLabel(p.cost) + portionTag(p.source, p.cost, market)).join(" ＋ ")}</dd>
           <dd>{costLabel(meal.cost)}</dd>
         </div>)}
       </dl>
@@ -31,6 +38,14 @@ function OptionBreakdown({ selected, market }: { selected: MenuOption; market?: 
             {market.weekly && <a href={market.weekly.url} target="_blank" rel="noreferrer">重庆蔬菜零售周报 · {market.weekly.date}<ArrowUpRight size={12}/></a>}
             <span>采用生成时的{market.area}样本价{market.cached ? "（缓存）" : ""}，重新生成时更新。</span>
           </li> : null;
+          if (key === "recent") return market ? <li key={key}>
+            <a href={market.url} target="_blank" rel="noreferrer">{market.source} · {market.date}<ArrowUpRight size={12}/></a>
+            <span>{market.stale ? `最新公告已超出时效，采用${market.area}近期采集价（数据截至 ${market.date}）` : `最新公告未覆盖的品种，沿用${market.area}最近一次采集价`}，属于近期参考，不是最新公示价。</span>
+          </li> : null;
+          if (key === "national") return <li key={key}>
+            <strong>全国多地近期采集中位价</strong>
+            <span>{market?.area ?? "当地"}公告和近期采集没覆盖的品种，取其他已接入地区最近一期公开价的中位数作通用参考，不是当地公示价。</span>
+          </li>;
           const s = priceSources[key];
           return <li key={key}>
             {s.url ? <a target="_blank" rel="noreferrer" href={s.url}>{s.label}<ArrowUpRight size={12}/></a> : <strong>{s.label}</strong>}

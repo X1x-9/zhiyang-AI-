@@ -34,12 +34,6 @@ export type DemoMeal = {
 
 const TIME_ZONE = "Asia/Shanghai";
 
-export function isDemoMode() {
-  if (process.env.DEMO_MODE === "true") return true;
-  if (process.env.DEMO_MODE === "false") return false;
-  return process.env.NODE_ENV === "production";
-}
-
 export function chinaDateKey(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: TIME_ZONE,

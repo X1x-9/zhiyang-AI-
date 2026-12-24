@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fireAgentEvent } from "@/lib/agent-events";
 import { z } from "zod";
 import { chinaWeekDates } from "@/lib/dashboard";
 import { IdentityError, resolveIdentity } from "@/lib/identity";
@@ -71,6 +72,7 @@ export async function PATCH(request: Request) {
       minutes: parsed.data.minutes,
       steps: parsed.data.steps,
     });
+    fireAgentEvent(identity, "WORKOUT_UPDATED");
     return NextResponse.json({ demo: identity.kind === "demo", record });
   } catch (error) {
     console.error("WORKOUT PATCH ERROR", error);

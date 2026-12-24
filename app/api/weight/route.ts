@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fireAgentEvent } from "@/lib/agent-events";
 import { z } from "zod";
 import { chinaDateKey } from "@/lib/demo-data";
 import { IdentityError, resolveIdentity } from "@/lib/identity";
@@ -75,6 +76,7 @@ export async function POST(request: Request) {
     } catch (error) {
       console.error("WEIGHT PROFILE SYNC ERROR", error);
     }
+    fireAgentEvent(identity, "WEIGHT_UPDATED");
     return NextResponse.json({ entry, demo: identity.kind === "demo", profileSynced }, { status: 201 });
   } catch (error) {
     console.error("WEIGHT POST ERROR", error);

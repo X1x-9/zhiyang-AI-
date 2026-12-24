@@ -1,5 +1,6 @@
 // Mainland city names from china-division 2.7.0 (modood/Administrative-divisions-of-China).
 import regions from "../content/price-regions.json";
+export type PriceFallback = { kind: "national"; areas: number; date: string };
 export type PriceBook = {
   area: string;
   date: string;
@@ -9,6 +10,12 @@ export type PriceBook = {
   checked: string;
   period?: string;
   weekly?: { date: string; url: string; items: string[] };
+  /** Latest announcement is past its feed window; values are kept as recent crawled prices. */
+  stale?: boolean;
+  /** itemId -> date for values carried over from an earlier crawl of this region. */
+  recent?: Record<string, string>;
+  /** itemId -> provenance for values filled from other regions' recent prices. */
+  fallback?: Record<string, PriceFallback>;
   cached?: boolean;
 };
 

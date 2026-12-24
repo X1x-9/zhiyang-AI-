@@ -313,6 +313,7 @@ async function askModel(input: PlanRevisionInput): Promise<PlanRevisionDirective
     stopWhen: stepCountIs(2),
     maxOutputTokens: 800,
     temperature: 0.2,
+    abortSignal: AbortSignal.timeout(30000),
   });
 
   return accepted;

@@ -97,18 +97,20 @@ function PriceEditor({ settings, onChange, market, city, pricing }: {
   const [open, setOpen] = React.useState(false);
   const count = Object.keys(settings.prices).length;
   const rows = React.useMemo(() => open ? searchPrices(filter, settings.prices) : [], [open, filter, settings.prices]);
+  const fallbackCount = market ? Object.keys(market.fallback ?? {}).length : 0;
+  const localCount = market ? Object.keys(market.values).length - fallbackCount : 0;
   return (
     <details className="dm-fold" onToggle={e => setOpen(e.currentTarget.open)}>
       <summary><span>本地单价</span><small role="status">{pricing ? "正在获取地区报价…" : market ?
-        market.area + " · " + Object.keys(market.values).length + " 项" + (market.cached ? "（缓存）" : "") :
-        city ? "暂无地区报价 · 使用参考价" : "填写城市后匹配报价"}</small><ChevronDown size={16} /></summary>
+        market.area + " · " + localCount + " 项" + (market.stale ? "近期" : "") + (fallbackCount ? " · " + fallbackCount + " 项全国参考" : "") + (market.cached ? "（缓存）" : "") :
+        city ? "暂无地区报价 · 使用内置参考价" : "填写城市后匹配报价"}</small><ChevronDown size={16} /></summary>
       {open && <>
         {market && <div className="dm-source-links">
           <a href={market.url} target="_blank" rel="noreferrer">{market.source} · {market.period ?? market.date}</a>
           {market.weekly && <a href={market.weekly.url} target="_blank" rel="noreferrer">重庆蔬菜零售周报 · {market.weekly.date}</a>}
-          <span className="dm-hint">{market.area.endsWith("市") && !city.includes(market.area.slice(0,-1)) && market.area !== "重庆市" ? "同省城市样本，" : ""}按公告更新，未覆盖的品种沿用参考价。{market.cached && "当前为缓存报价。"}</span>
+          <span className="dm-hint">{market.area.endsWith("市") && !city.includes(market.area.slice(0,-1)) && market.area !== "重庆市" ? "同省城市样本，" : ""}{market.stale ? "最新公告已超出时效，当前优先用该地区最近一次采集价；" : "按公告更新；"}公告没覆盖的品种依次用本省近期采集价、其他地区近期采集中位价、内置参考价或通用估算价补齐，均不是当地公示价。{market.cached && "当前为缓存报价。"}</span>
         </div>}
-        <p className="dm-hint">按所列单位填写人民币价格，留空恢复参考值。设置预算后，只选价格齐全的组合。</p>
+        <p className="dm-hint">按所列单位填写人民币价格，留空使用自动匹配价（手填优先）。设置预算后按估算价筛选组合。</p>
         <input type="search" className="dm-find" aria-label="查找食材单价" placeholder="搜猪肉、鸡胸肉、西红柿，或输入「食堂 猪肉」" value={filter}
           onChange={e => setFilter(e.target.value)} onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }} />
         <div className="dm-price-filters" role="group" aria-label="单价快捷筛选">
@@ -121,20 +123,27 @@ function PriceEditor({ settings, onChange, market, city, pricing }: {
         </div>
         <div key={filter} className="dm-prices" tabIndex={0} role="region" aria-label="价格清单">
           {!rows.length && <p className="dm-hint">{filter === "已填" ? "还没有填写本地单价。" : "暂无匹配项，可从上方分类查看已收录的食材。"}</p>}
-          {rows.map(({ id, quote: p }) => <label key={id}>
-            <span>{p.name}<small>{id.startsWith("campus-") ? "食堂" : "采购"} · 每{p.unit}</small></span>
-            <span>{market?.values[id] !== undefined ? <>{market.area} ¥{market.values[id].toFixed(2)}
-              <small>{market.weekly?.items.includes(id) ? market.weekly.date + " 周报" : market.period ?? market.date}</small></> :
-              p.price === null ? "待填单价" : "参考 ¥" + p.price.toFixed(2)}
-              {settings.prices[id] !== undefined && <small>优先用手填价</small>}</span>
-            <input type="number" aria-label={p.name + "每" + p.unit + "价格"} min={0} max={9999} step="0.01" inputMode="decimal"
-              placeholder="元" value={settings.prices[id] ?? ""} onChange={e => {
-                const prices = { ...settings.prices };
-                if (e.target.value === "") delete prices[id];
-                else if (Number.isFinite(e.target.valueAsNumber)) prices[id] = e.target.valueAsNumber;
-                onChange(prices);
-              }}/>
-          </label>)}
+          {rows.map(({ id, quote: p }) => {
+            const local = market?.values[id];
+            const fallback = market?.fallback?.[id];
+            const weekly = market?.weekly?.items.includes(id) ?? false;
+            const recent = market?.recent?.[id];
+            return <label key={id}>
+              <span>{p.name}<small>{id.startsWith("campus-") ? "食堂" : "采购"} · 每{p.unit}</small></span>
+              <span>{local !== undefined ? (fallback ? <>全国中位 ¥{local.toFixed(2)}
+                  <small>{fallback.areas} 个地区 · {fallback.date}</small></> : <>{market?.area} ¥{local.toFixed(2)}
+                  <small>{weekly ? market?.weekly?.date + " 周报" : recent ?? market?.period ?? market?.date}{market?.stale || recent ? " · 近期" : ""}</small></>) :
+                p.price === null ? "待填单价" : (p.source === "generic" ? "通用 ¥" : "参考 ¥") + p.price.toFixed(2)}
+                {settings.prices[id] !== undefined && <small>优先用手填价</small>}</span>
+              <input type="number" aria-label={p.name + "每" + p.unit + "价格"} min={0} max={9999} step="0.01" inputMode="decimal"
+                placeholder="元" value={settings.prices[id] ?? ""} onChange={e => {
+                  const prices = { ...settings.prices };
+                  if (e.target.value === "") delete prices[id];
+                  else if (Number.isFinite(e.target.valueAsNumber)) prices[id] = e.target.valueAsNumber;
+                  onChange(prices);
+                }}/>
+            </label>;
+          })}
         </div>
         <div className="dm-foot">
           <div className="dm-source-links">

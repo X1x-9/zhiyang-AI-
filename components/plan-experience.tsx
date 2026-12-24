@@ -37,6 +37,7 @@ import {
 import { FoodGuide } from "@/components/food-guide";
 import { Reveal } from "@/components/experience";
 import { GlitchButton } from "@/components/glitch-button";
+import { PlanProposalCard } from "@/components/plan-proposal-card";
 import { SessionTutorialCard } from "@/components/session-tutorial-card";
 import { SourceDrawer, type SourceDrawerItem } from "@/components/source-drawer";
 import { sourceLabel } from "@/lib/assistant-meta";
@@ -1896,6 +1897,8 @@ function GeneratedPlanPanel({ kind, profile, hasStored, planState }: {
             onRegenerate={() => generate(undefined, { silentError: true })}
           />
         )}
+
+        <PlanProposalCard busy={loading || chatting || activating !== null || deleting} />
 
         {plan && <PlanStatusBanner plan={plan} activeVersion={activeVersion} activating={activating} deleting={deleting} activate={activate} />}
 

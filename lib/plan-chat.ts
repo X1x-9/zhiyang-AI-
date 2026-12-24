@@ -225,6 +225,7 @@ async function askChatModel(input: PlanChatInput, lastUser: string): Promise<Pla
     stopWhen: stepCountIs(6),
     maxOutputTokens: 700,
     temperature: 0.3,
+    abortSignal: AbortSignal.timeout(30000),
   });
 
   return {

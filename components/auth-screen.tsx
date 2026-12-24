@@ -134,7 +134,7 @@ export function AuthScreen({ onAuthenticated, onHome }: AuthScreenProps) {
           <span className="auth-demo-or"><i />或<i /></span>
           <button type="button" className="auth-demo-btn" onClick={() => void startDemo()} disabled={pending || demoPending}>
             {demoPending ? <Loader2 size={15} className="auth-spin" aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
-            {demoPending ? "正在进入演示…" : "免登录体验"}
+            {demoPending ? "正在进入演示…" : "进入演示沙盒"}
           </button>
           <p>演示沙盒只使用示例数据，按浏览器隔离，不写入账户。</p>
         </div>

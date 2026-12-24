@@ -1,0 +1,338 @@
+/* ---------------- long-term memory board (opens from the profile card) ---------------- */
+
+.mem-board-stage {
+  width: min(92vw, 460px);
+}
+
+.mem-board-card {
+  padding-bottom: .95rem;
+}
+
+.mem-board-scroll {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding-right: 6px;
+}
+
+.mem-board-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 10px 0 0;
+  color: var(--meal-result-ink);
+  font-family: "Lemi MuHe YuanTi", "Noto Serif SC", "Songti SC", serif;
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -.02em;
+  text-shadow: .06em .06em 0 rgba(217, 178, 122, .22);
+}
+
+.mem-board-title svg {
+  flex: none;
+  color: var(--meal-result-clay);
+}
+
+.mem-board-lede {
+  margin: 0;
+  color: #5f6f64;
+  font-size: 11px;
+  line-height: 1.75;
+}
+
+.mem-board-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.mem-board-note.is-ok {
+  background: #edf5ea;
+  border-color: #c5dcc4;
+  color: #35543c;
+}
+
+.mem-board-note.is-error {
+  background: #fbf0e8;
+  border-color: #e0bda9;
+  color: #7c3f22;
+}
+
+.mem-board-note button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: .7;
+}
+
+.mem-board-note button:hover { opacity: 1; }
+
+.mem-board-sec {
+  display: grid;
+  gap: 7px;
+}
+
+.mem-board-sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.mem-board-sec-head h3 {
+  margin: 0;
+  color: #33463a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+
+.mem-board-sec-head span {
+  color: #8a968b;
+  font-size: 9.5px;
+}
+
+.mem-board-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mem-board-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px 9px 11px;
+  background: rgba(255, 255, 255, .56);
+  border: 1px solid rgba(34, 53, 42, .16);
+  border-radius: 1rem .4rem .9rem .4rem / .4rem .9rem .4rem 1rem;
+}
+
+.mem-board-item.is-pending {
+  border-style: dashed;
+  border-color: rgba(176, 134, 82, .55);
+  background: rgba(255, 250, 240, .72);
+}
+
+.mem-board-item-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mem-board-kind {
+  width: fit-content;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--meal-result-sage-pale);
+  color: #4c6a52;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+
+.mem-board-item strong {
+  color: #33463a;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.mem-board-meta {
+  margin: 0;
+  color: #8a968b;
+  font-size: 9.5px;
+}
+
+.mem-board-evidence {
+  margin: 0;
+  color: #7b887c;
+  font-size: 9.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.mem-board-item-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+}
+
+.mem-board-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
+  color: #33463a;
+  background: rgba(255, 255, 255, .82);
+  border: 1.5px solid var(--meal-result-ink);
+  border-radius: 255px 12px 225px 12px / 12px 225px 12px 255px;
+  box-shadow: 1.5px 1.5px 0 var(--meal-result-ink);
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: transform .14s ease, box-shadow .14s ease, background .14s ease;
+}
+
+.mem-board-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 2.5px 2.5px 0 var(--meal-result-ink);
+}
+
+.mem-board-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--meal-result-ink);
+}
+
+.mem-board-btn:disabled {
+  opacity: .55;
+  cursor: default;
+  transform: none;
+  box-shadow: 1.5px 1.5px 0 var(--meal-result-ink);
+}
+
+.mem-board-btn:focus-visible {
+  outline: 2px solid var(--meal-result-sage);
+  outline-offset: 2px;
+}
+
+.mem-board-btn.is-primary {
+  background: var(--meal-result-sage);
+  color: #fdfbf5;
+}
+
+.mem-board-btn.is-danger {
+  color: #8a452a;
+}
+
+.mem-board-btn.is-danger:hover {
+  background: #fbeee6;
+}
+
+.mem-board-edit {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+}
+
+.mem-board-add {
+  display: grid;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1.5px dashed rgba(34, 53, 42, .22);
+}
+
+.mem-board-add-row {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 7px;
+}
+
+.mem-board-field {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mem-board-field > span {
+  color: #8a948a;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+
+.mem-board-field select,
+.mem-board-field input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  color: #344b3b;
+  font: inherit;
+  font-size: 11px;
+  background: rgba(255, 255, 255, .62);
+  border: 1px solid rgba(34, 53, 42, .24);
+  border-radius: 7px;
+  outline: none;
+}
+
+.mem-board-field select:focus,
+.mem-board-field input:focus {
+  border-color: var(--meal-result-sage);
+  box-shadow: 0 0 0 2px rgba(111, 146, 114, .14);
+}
+
+.mem-board-add-btn {
+  height: 30px;
+  padding: 0 11px;
+  justify-content: center;
+}
+
+.mem-board-hint {
+  margin: 0;
+  color: #8a948a;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.mem-board-empty {
+  margin: 0;
+  padding: 12px;
+  color: #66766a;
+  font-size: 11px;
+  line-height: 1.75;
+  background: rgba(255, 255, 255, .45);
+  border: 1.5px dashed rgba(34, 53, 42, .22);
+  border-radius: .9rem .4rem .8rem .4rem / .4rem .8rem .4rem .9rem;
+}
+
+.mem-board-foot {
+  margin: 2px 0 0;
+  color: #8b968c;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+@media (max-width: 440px) {
+  .mem-board-add-row {
+    grid-template-columns: 1fr;
+  }
+
+  .mem-board-item {
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .mem-board-item-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mem-board-btn,
+  .mem-board-note button {
+    transition: none;
+  }
+}
