@@ -137,6 +137,32 @@ function buildCandidate(recipe: Recipe, slot: typeof slotList[number], ratio: nu
   } };
 }
 
+function fillSwapSuggestions(lists: Candidate[][], rules: MealRules) {
+  for (const list of lists) {
+    for (const item of list) {
+      const excludingCurrent = list.filter(other => other.recipe.id !== item.recipe.id);
+      const preferred = excludingCurrent.filter(other =>
+        !other.recipe.ingredients.some(key => rules.limit.includes(key)));
+      const pool = preferred.length ? preferred : excludingCurrent;
+      const affordable = pool.filter(other => item.slot.cost === null ||
+        (other.slot.cost !== null && other.slot.cost <= item.slot.cost));
+      const ranked = [...(affordable.length ? affordable : pool)].sort((a, b) =>
+        b.score - a.score || (a.slot.cost ?? Infinity) - (b.slot.cost ?? Infinity));
+      const mainOf = (c: Candidate) => c.recipe.parts[c.recipe.kind === "breakfast" ? 1 : 0]?.name ?? c.recipe.parts[0].name;
+      const diverse: Candidate[] = [];
+      for (const other of ranked) {
+        if (diverse.length < 2 && !diverse.some(d => mainOf(d) === mainOf(other))) diverse.push(other);
+      }
+      const chosen = diverse.length ? diverse : ranked.slice(0, 2);
+      const picks = chosen.map(other => other.slot.cost === null ?
+        other.recipe.title : `${other.recipe.title}（约 ${costLabel(other.slot.cost)}）`);
+      item.slot.swap = picks.length
+        ? `也可换成：${picks.join("、")}。`
+        : "想换一道？在计划对话中说明想吃的食材。";
+    }
+  }
+}
+
 function candidatePool(list: Candidate[]) {
   // Keep a low-cost branch at every step. A tight budget must not fail solely due to beam pruning.
   const ranked = [...list].sort((a, b) => b.score - a.score);
@@ -272,6 +298,7 @@ export function planMenu(profile: SpaceProfile, targets: SpaceTargets | null, re
     if (!priced.length) return blocked(slot.label + "缺少可核实的价格。请在我的空间补充单价，或清空预算上限后再试。");
     lists.push(priced);
   }
+  fillSwapSuggestions(lists, rules);
   const paths = combine(lists, budget, targets);
   if (!paths.length) {
     const min = sum(lists.map(l => Math.min(...l.map(p => p.slot.cost ?? Infinity))));
