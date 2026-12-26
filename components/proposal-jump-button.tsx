@@ -35,7 +35,7 @@ function revealCard() {
 export function ProposalJumpButton() {
   const queryClient = useQueryClient();
   const setPage = useHealthStore((state) => state.setPage);
-  const query = useQuery({ queryKey: ["agent-proposals"], queryFn: loadProposals, retry: false, staleTime: 60_000 });
+  const query = useQuery({ queryKey: ["agent-proposals"], queryFn: loadProposals, retry: false, staleTime: 0 });
   const pending = React.useMemo(() => (query.data ?? []).find((item) => item.status === "pending") ?? null, [query.data]);
 
   if (!pending) return null;

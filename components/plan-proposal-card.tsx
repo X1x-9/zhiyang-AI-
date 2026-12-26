@@ -71,7 +71,7 @@ export function PlanProposalCard({ busy = false }: { busy?: boolean }) {
   const queryClient = useQueryClient();
   const titleId = React.useId();
   const noiseId = `pp-proposal-noise-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const query = useQuery({ queryKey: ["agent-proposals"], queryFn: loadProposals, retry: false, staleTime: 60_000 });
+  const query = useQuery({ queryKey: ["agent-proposals"], queryFn: loadProposals, retry: false, staleTime: 0 });
   const [acting, setActing] = React.useState<"confirm" | "reject" | null>(null);
   const [note, setNote] = React.useState<{ tone: "ok" | "error"; text: string } | null>(null);
 

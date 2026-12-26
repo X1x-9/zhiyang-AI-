@@ -729,6 +729,8 @@ function liquidToneVars(id: ChatModelId): React.CSSProperties {
 }
 
 function ChatPanel({ identityKey }: { identityKey: string }) {
+  const queryClient = useQueryClient();
+  const proposalRefreshedToolIds = React.useRef(new Set<string>());
   const storageKey = chatThreadsKey(identityKey);
   const [threads, setThreads] = React.useState<ChatThread[]>(() => loadChatThreads(storageKey));
   const [activeThreadId, setActiveThreadId] = React.useState(() => threads[0]?.id ?? "");
@@ -1125,9 +1127,11 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
         const drained = drainAssistantStream(raw);
         applyPreview(drained.text);
         setLiveTools(drained.tools);
+        refreshProposalsForTools(drained.tools);
       }
       raw += decoder.decode();
       const parsed = drainAssistantStream(raw);
+      refreshProposalsForTools(parsed.tools);
       if (!parsed.text.trim()) {
         const failure = parsed.failure ?? { kind: "unknown" as const, retryable: true };
         throw new ChatFailure(failure, parsed.failure ? failureMessage(failure) : "这次没有收到回答，请再试一次。");
@@ -1162,6 +1166,15 @@ function ChatPanel({ identityKey }: { identityKey: string }) {
     } finally {
       setPending(false);
       setLiveTools([]);
+    }
+  }
+
+  function refreshProposalsForTools(tools: AssistantToolEvent[]) {
+    for (const tool of tools) {
+      if (tool.name !== "proposePlanUpdate" || tool.phase !== "done" || tool.status !== "ok") continue;
+      if (proposalRefreshedToolIds.current.has(tool.id)) continue;
+      proposalRefreshedToolIds.current.add(tool.id);
+      void queryClient.invalidateQueries({ queryKey: ["agent-proposals"] });
     }
   }
 
@@ -1730,6 +1743,11 @@ function CoreApp({ onHome }: { onHome: () => void }) {
   }
   const pageOrder = (value: Page) => navigation.findIndex((item) => item.id === value);
   const slideDirection = slideFrom && pageOrder(page) < pageOrder(slideFrom) ? "backward" : "forward";
+  React.useEffect(() => {
+    if (page === "plans" || page === "exercise") {
+      void queryClient.invalidateQueries({ queryKey: ["agent-proposals"] });
+    }
+  }, [page, queryClient]);
   const renderedPages = visitedPages.includes(page) ? visitedPages : [...visitedPages, page];
   const dashboard = dashboardQuery.data;
   const authRequired = (!profileQuery.data && isAuthError(profileQuery.error)) || (!dashboardQuery.data && isAuthError(dashboardQuery.error));
